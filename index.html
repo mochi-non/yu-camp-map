@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="ja" data-palette="graphite" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>キャンプ場マップ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root{
+      --camp-900:#173e2b;
+      --camp-800:#1f4d36;
+      --camp-700:#28603f;
+      --camp-600:#2f6b4c;
+      --camp-500:#3c8159;
+      --camp-300:#8fbf9d;
+      --camp-tint:rgba(47,107,76,.12);
+      --camp-tint-strong:rgba(47,107,76,.18);
+      --camp-line:rgba(47,107,76,.38);
+      --camp-on:var(--camp-800);
+      --shadow-panel:0 18px 50px rgba(12,38,25,.18);
+    }
+    html[data-theme="dark"]{
+      --camp-tint:rgba(143,191,157,.14);
+      --camp-tint-strong:rgba(143,191,157,.22);
+      --camp-line:rgba(143,191,157,.42);
+      --camp-on:#a9dcbe;
+      --shadow-panel:0 18px 50px rgba(0,0,0,.55);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;padding:0}
+    body{
+      font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif),
+                  "Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;
+      background:var(--ink-25);color:var(--ink-800);
+      -webkit-font-smoothing:antialiased;
+      overflow:hidden;
+    }
+    #app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+    #loading{padding:32px;color:var(--ink-500);font-size:14px}
+    #content{flex:1;min-height:0;display:flex;flex-direction:column}
+    #content[hidden]{display:none}
+
+    /* ---------- top bar ---------- */
+    .topbar{
+      display:flex;align-items:center;gap:12px;
+      padding:11px 18px;
+      background:linear-gradient(120deg,var(--camp-800) 0%,var(--camp-600) 58%,var(--camp-500) 100%);
+      color:#fff;position:relative;z-index:700;
+      box-shadow:0 1px 0 rgba(0,0,0,.12),0 2px 14px rgba(12,38,25,.16);
+      flex-wrap:wrap;
+    }
+    .brand{display:flex;align-items:center;gap:10px;min-width:0}
+    .brand-mark{
+      width:34px;height:34px;border-radius:10px;display:grid;place-items:center;
+      background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);flex:0 0 auto;
+    }
+    .brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+    .brand-text strong{font-size:15.5px;font-weight:700;letter-spacing:.03em}
+    .brand-text small{font-size:10.5px;font-weight:500;opacity:.78;letter-spacing:.02em;margin-top:2px}
+
+    .search{position:relative;flex:1 1 220px;max-width:340px;margin-left:auto;min-width:150px}
+    .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);opacity:.55;pointer-events:none}
+    .search input{
+      width:100%;padding:9px 12px 9px 34px;border-radius:999px;border:1px solid rgba(255,255,255,.28);
+      background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:13px;outline:none;
+      transition:background .15s,border-color .15s;
+    }
+    .search input::placeholder{color:rgba(255,255,255,.72)}
+    .search input:focus{background:rgba(255,255,255,.92);color:var(--ink-900);border-color:#fff}
+    .search input:focus::placeholder{color:var(--ink-500)}
+    .search input::-webkit-search-cancel-button{-webkit-appearance:none}
+
+    .count{
+      font-size:12px;font-variant-numeric:tabular-nums;
+      background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2);
+      padding:5px 11px;border-radius:999px;white-space:nowrap;
+    }
+    .btn-add{
+      display:inline-flex;align-items:center;gap:7px;white-space:nowrap;
+      background:#fff;color:var(--camp-800);border:0;border-radius:999px;
+      padding:9px 16px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;
+      box-shadow:0 2px 10px rgba(0,0,0,.14);transition:transform .12s,box-shadow .12s;
+    }
+    .btn-add:hover{transform:translateY(-1px);box-shadow:0 5px 16px rgba(0,0,0,.2)}
+    .btn-add:active{transform:none}
+
+    /* ---------- facility filter bar ---------- */
+    .filterbar{
+      display:flex;align-items:center;gap:10px;padding:8px 18px;
+      background:var(--ink-0);border-bottom:1px solid var(--ink-200);
+      position:relative;z-index:690;
+    }
+    .filter-label{
+      display:flex;align-items:center;gap:6px;white-space:nowrap;
+      font-size:11.5px;font-weight:700;color:var(--ink-500);letter-spacing:.02em;
+    }
+    .filter-label svg{opacity:.75}
+    .chips{display:flex;gap:6px;flex:1;min-width:0;overflow-x:auto;padding:1px 0;scrollbar-width:none}
+    .chips::-webkit-scrollbar{display:none}
+    .chip{
+      flex:0 0 auto;font:inherit;font-size:12.5px;font-weight:600;
+      padding:6px 12px;border-radius:999px;border:1px solid var(--ink-200);
+      background:var(--ink-0);color:var(--ink-800);cursor:pointer;
+      transition:background .13s,border-color .13s,color .13s;
+    }
+    .chip:hover{border-color:var(--camp-line);background:var(--camp-tint)}
+    .chip[aria-pressed="true"]{background:var(--camp-600);border-color:var(--camp-600);color:#fff}
+    .chip[aria-pressed="true"]::before{content:"✓";margin-right:5px;font-size:11px;opacity:.95}
+    .filter-clear{
+      flex:0 0 auto;font:inherit;font-size:12px;font-weight:700;color:var(--camp-600);
+      background:transparent;border:0;padding:6px 2px;cursor:pointer;white-space:nowrap;
+    }
+    .filter-clear[hidden]{display:none}
+    html[data-theme="dark"] .chip[aria-pressed="true"]{background:var(--camp-600);border-color:var(--camp-600);color:#0f1b14}
+
+    /* ---------- bottom list ---------- */
+    .recenter{
+      position:absolute;left:12px;top:86px;z-index:600;
+      font:inherit;font-size:12px;font-weight:700;padding:7px 12px;border-radius:999px;
+      border:1px solid var(--camp-line);background:var(--ink-0);color:var(--camp-700);
+      box-shadow:var(--shadow-card);cursor:pointer;
+    }
+    .recenter:hover{background:var(--camp-tint)}
+    .listbar{
+      flex:0 0 auto;display:flex;flex-direction:column;
+      background:var(--ink-0);border-top:1px solid var(--ink-200);
+      height:212px;max-height:60vh;transition:height .18s ease;
+      position:relative;z-index:650;
+    }
+    .listbar.collapsed{height:40px}
+    .listhead{
+      display:flex;align-items:center;gap:8px;padding:0 16px;height:40px;flex:0 0 auto;
+      border-bottom:1px solid var(--ink-150,#eef1ef);
+    }
+    .list-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.08em;color:var(--ink-500)}
+    .list-count{font-size:12px;font-weight:700;color:var(--camp-700);background:var(--camp-tint);border-radius:999px;padding:2px 9px}
+    html[data-theme="dark"] .list-count{color:var(--camp-300)}
+    .list-note{font-size:11px;font-weight:600;color:var(--ink-500)}
+    .list-toggle{
+      margin-left:auto;display:flex;align-items:center;gap:5px;
+      font:inherit;font-size:11.5px;font-weight:700;color:var(--ink-600);
+      background:transparent;border:0;cursor:pointer;padding:6px 4px;border-radius:6px;
+    }
+    .list-toggle:hover{color:var(--camp-700);background:var(--camp-tint)}
+    .list-toggle svg{transition:transform .18s ease}
+    .listbar.collapsed .list-toggle svg{transform:rotate(180deg)}
+    .list-scroll{
+      flex:1;min-height:0;display:flex;gap:10px;align-items:stretch;
+      padding:10px 16px 12px;overflow-x:auto;overflow-y:hidden;
+      scroll-snap-type:x proximity;scrollbar-width:thin;
+    }
+    .listbar.collapsed .list-scroll{display:none}
+    .list-empty{margin:auto;font-size:12.5px;color:var(--ink-500)}
+
+    .site-card{
+      flex:0 0 236px;scroll-snap-align:start;display:flex;flex-direction:column;gap:6px;
+      padding:10px 12px;border:1px solid var(--ink-200);border-radius:12px;
+      background:var(--ink-0);cursor:pointer;text-align:left;
+      font:inherit;color:inherit;transition:border-color .13s,box-shadow .13s,background .13s;
+      overflow:hidden;
+    }
+    .site-card:hover{border-color:var(--camp-line);box-shadow:0 4px 14px rgba(12,38,25,.10)}
+    .site-card.is-active{border-color:var(--camp-600);background:var(--camp-tint);box-shadow:0 0 0 1px var(--camp-600) inset}
+    .card-top{display:flex;align-items:center;gap:6px;min-width:0}
+    .pref-badge{
+      flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.02em;
+      color:var(--camp-700);background:var(--camp-tint);border-radius:5px;padding:2px 6px;
+    }
+    html[data-theme="dark"] .pref-badge{color:var(--camp-300)}
+    .card-name{
+      font-size:13px;font-weight:700;line-height:1.35;color:var(--ink-900);
+      display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    }
+    .card-price{font-size:11.5px;color:var(--ink-600);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .card-facs{display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden;margin-top:auto}
+    .fac-tag{
+      flex:0 0 auto;font-size:10.5px;font-weight:600;color:var(--ink-600);
+      border:1px solid var(--ink-200);border-radius:999px;padding:1px 7px;
+    }
+    .fac-more{color:var(--ink-500);border-style:dashed}
+    .card-drive{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--camp-700);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    html[data-theme="dark"] .card-drive{color:var(--camp-300)}
+    .visit-pill{font-size:10px;font-weight:700;border-radius:5px;padding:2px 6px;flex:0 0 auto}
+    .visit-pill.done{background:var(--camp-600);color:#fff}
+    .visit-pill.want{background:rgba(191,140,40,.16);color:#8a5f10;border:1px solid rgba(191,140,40,.45)}
+    html[data-theme="dark"] .visit-pill.want{color:#e2b562}
+    .drive-row{display:flex;align-items:center;gap:7px;margin:2px 0 10px;padding:8px 10px;border-radius:9px;
+      background:var(--camp-tint);color:var(--camp-800);font-size:12.5px;font-weight:700}
+    html[data-theme="dark"] .drive-row{color:#cfe8d9}
+    .drive-row small{font-weight:600;opacity:.72;font-size:11px}
+    .status-row{display:flex;gap:8px;margin:10px 0 4px}
+    .st-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
+      border:1px solid var(--ink-200);background:var(--ink-0);color:var(--ink-700);
+      font:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:.12s}
+    .st-btn:hover{border-color:var(--camp-line)}
+    .st-btn.on-done{background:var(--camp-600);border-color:var(--camp-600);color:#fff}
+    .st-btn.on-want{background:rgba(191,140,40,.16);border-color:rgba(191,140,40,.55);color:#8a5f10}
+    html[data-theme="dark"] .st-btn.on-want{color:#e2b562}
+
+
+
+    /* ---------- form quality ---------- */
+    .af-guide{margin:6px 0 0;font-size:11.5px;line-height:1.6;color:var(--ink-600)}
+    .af-guide summary{cursor:pointer;font-weight:700;color:var(--camp-700);list-style:none}
+    .af-guide summary::-webkit-details-marker{display:none}
+    .af-guide summary::before{content:'？ ';font-weight:800}
+    .af-guide ol{margin:6px 0 0;padding-left:18px}
+    .af-guide li{margin:2px 0}
+    html[data-theme="dark"] .af-guide{color:var(--ink-400)}
+    html[data-theme="dark"] .af-guide summary{color:var(--camp-300)}
+    .qa{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-right:auto}
+    .qa .q{font-size:10px;font-weight:700;padding:3px 7px;border-radius:999px;
+      border:1px dashed var(--ink-300);color:var(--ink-500);white-space:nowrap}
+    .qa .q.ok{border-style:solid;border-color:rgba(47,107,76,.55);background:rgba(47,107,76,.1);color:var(--camp-700)}
+    html[data-theme="dark"] .qa .q.ok{color:var(--camp-300);background:rgba(143,191,157,.14)}
+    @media (max-width:560px){.qa{display:none}}
+
+    /* ---------- map stage ---------- */
+    .stage{position:relative;flex:1;min-height:0}
+    #map{position:absolute;inset:0;background:#e8eee9}
+    html[data-theme="dark"] #map{background:#1b2320}
+    .leaflet-container{font-family:inherit}
+    .leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.78)!important}
+    html[data-theme="dark"] .leaflet-control-attribution{background:rgba(20,28,24,.78)!important;color:var(--ink-500)}
+    .leaflet-bar a{color:var(--ink-800)}
+
+    /* custom pin */
+    .camp-marker{background:none;border:0}
+    .camp-pin{
+      position:absolute;left:50%;top:0;width:24px;height:24px;margin-left:-12px;
+      background:var(--camp-600);border:3px solid #fff;border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);transform-origin:50% 50%;
+      box-shadow:0 3px 10px rgba(12,38,25,.42);
+      transition:background .15s,box-shadow .15s;
+    }
+    .camp-marker.c-green .camp-pin{background:#2f6b4c}
+    .camp-marker.c-orange .camp-pin{background:#d9781c}
+    .camp-marker.c-gray .camp-pin{background:#8a938f}
+    .camp-marker.c-blue .camp-pin{background:#2f6b9e}
+    .camp-marker.c-purple .camp-pin{background:#7a5aa8}
+    .camp-marker.c-red .camp-pin{background:#b8453d}
+    .camp-marker.is-active .camp-pin{
+      box-shadow:0 0 0 6px rgba(20,40,30,.20),0 4px 14px rgba(12,38,25,.5);
+      width:27px;height:27px;margin-left:-13.5px;
+    }
+    html[data-theme="dark"] .camp-pin{border-color:#f3f6f4}
+    html[data-theme="dark"] .camp-marker.is-active .camp-pin{
+      box-shadow:0 0 0 6px rgba(240,245,242,.28),0 4px 14px rgba(0,0,0,.6);
+    }
+
+    /* pin color legend */
+    .map-legend{
+      position:absolute;left:12px;bottom:26px;z-index:900;
+      display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+      padding:6px 10px;border-radius:10px;
+      background:rgba(255,255,255,.9);border:1px solid var(--ink-200);
+      font-size:10.5px;font-weight:700;color:var(--ink-600);
+      box-shadow:0 2px 8px rgba(12,38,25,.12);
+    }
+    html[data-theme="dark"] .map-legend{background:rgba(20,28,24,.9);border-color:var(--ink-300);color:var(--ink-400)}
+    .map-legend .lg{display:inline-flex;align-items:center;gap:4px}
+    .map-legend i{width:9px;height:9px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:inline-block;border:1.5px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+
+    /* panel pin color picker */
+    .color-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px}
+    .color-row .cl{font-size:11px;font-weight:800;color:var(--ink-500);margin-right:2px}
+    .sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;
+      box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);position:relative}
+    .sw[data-color="auto"]{background:linear-gradient(135deg,#2f6b4c 0 50%,#d9781c 50% 100%)}
+    .sw[data-color="green"]{background:#2f6b4c}
+    .sw[data-color="orange"]{background:#d9781c}
+    .sw[data-color="gray"]{background:#8a938f}
+    .sw[data-color="blue"]{background:#2f6b9e}
+    .sw[data-color="purple"]{background:#7a5aa8}
+    .sw[data-color="red"]{background:#b8453d}
+    .sw.on{border-color:var(--ink-800);box-shadow:0 0 0 2px var(--ink-0),0 0 0 3px var(--ink-800)}
+    .sw[data-color="auto"]::after{content:'自動';position:absolute;inset:0;display:flex;align-items:center;
+      justify-content:center;font-size:7px;font-weight:800;color:#fff;letter-spacing:-.2px}
+
+    /* ---------- detail panel ---------- */
+    .panel{
+      position:absolute;top:14px;right:14px;bottom:14px;width:394px;max-width:calc(100% - 28px);
+      background:var(--ink-0);border:1px solid var(--ink-200);border-radius:18px;
+      box-shadow:var(--shadow-panel);display:flex;flex-direction:column;overflow:hidden;z-index:1200;
+      animation:panelIn .2s ease;
+    }
+    .panel[hidden]{display:none}
+    @keyframes panelIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+
+    .panel-head{position:relative;padding:14px 16px 0;flex:0 0 auto}
+    .panel-head .panel-close{position:absolute;right:10px;top:8px}
+    .photo-wrap{position:relative;aspect-ratio:16/9.5;max-height:168px;flex:0 0 auto;overflow:hidden;background:linear-gradient(155deg,var(--camp-800),var(--camp-500) 62%,var(--camp-300))}
+    .photo-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+    .photo-fb{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.7)}
+    .panel-close{
+      position:absolute;top:10px;right:10px;z-index:3;width:32px;height:32px;border-radius:999px;
+      border:0;background:rgba(255,255,255,.92);color:#1c2a22;font-size:19px;line-height:1;
+      display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25);
+    }
+    .panel-close:hover{background:#fff}
+
+    .panel-note{margin:10px 0 0;font-size:10.5px;line-height:1.5;color:var(--ink-400)}
+    .panel-body{flex:1;min-height:0;overflow-y:auto;padding:14px 18px 16px;-webkit-overflow-scrolling:touch}
+    .panel-body h2{margin:0 0 6px;font-size:19px;line-height:1.35;color:var(--ink-900);letter-spacing:.01em}
+    .addr{display:flex;gap:6px;align-items:flex-start;margin:0 0 14px;font-size:12.5px;color:var(--ink-500);line-height:1.5}
+    .addr svg{flex:0 0 auto;margin-top:2px;opacity:.8}
+
+    .meta{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;margin:0 0 14px;padding:10px 12px;border-radius:12px;background:var(--camp-tint);border:1px solid var(--camp-line)}
+    .meta dt{font-size:11px;font-weight:700;color:var(--camp-on);letter-spacing:.04em;white-space:nowrap;padding-top:2px}
+    .meta dd{margin:0;font-size:13px;color:var(--ink-800);line-height:1.5}
+
+    .sec-title{
+      margin:0 0 9px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--ink-500);
+      display:flex;align-items:center;gap:7px;
+    }
+    .sec-title::after{content:"";flex:1;height:1px;background:var(--ink-200)}
+    .fac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin-bottom:14px}
+    .fac{
+      display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:9px;
+      font-size:12px;line-height:1.2;border:1px solid var(--ink-200);
+      background:var(--ink-50);color:var(--ink-500);
+    }
+    .fac.on{background:var(--camp-tint-strong);border-color:var(--camp-line);color:var(--camp-on);font-weight:700}
+    .fac .mk{flex:0 0 auto;width:13px;height:13px;display:inline-grid;place-items:center;font-size:11px;line-height:1;opacity:.55}
+    .fac.on .mk{opacity:1}
+
+    .note{margin:0 0 6px;font-size:13px;line-height:1.75;color:var(--ink-800);white-space:pre-wrap}
+    .muted{color:var(--ink-500);font-size:12.5px}
+
+    .panel-actions{
+      display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--ink-200);
+      background:var(--ink-0);flex:0 0 auto;
+    }
+    .btn{
+      font:inherit;font-size:13.5px;font-weight:600;border-radius:10px;padding:10px 14px;
+      cursor:pointer;border:1px solid transparent;transition:background .13s,border-color .13s,color .13s;
+    }
+    .btn.primary{background:var(--camp-600);color:#fff;border-color:var(--camp-600)}
+    .btn.primary:hover{background:var(--camp-700);border-color:var(--camp-700)}
+    .btn.ghost{background:var(--ink-0);border-color:var(--ink-200);color:var(--ink-800)}
+    .btn.ghost:hover{background:var(--ink-50)}
+    .btn.danger{background:transparent;border-color:rgba(196,74,60,.4);color:#c04a3c}
+    .btn.danger:hover{background:rgba(196,74,60,.1)}
+    .panel-actions .btn:first-child{flex:1}
+
+    .autofill{background:var(--camp-tint);border:1px solid var(--camp-line);border-radius:12px;padding:10px 12px;gap:7px}
+    .autofill-row{display:flex;gap:7px}
+    .autofill-row input{flex:1;min-width:0}
+    .btn.ghost{
+      font:inherit;font-size:12.5px;font-weight:700;padding:0 12px;border-radius:9px;cursor:pointer;
+      border:1px solid var(--camp-600);background:var(--camp-600);color:#fff;white-space:nowrap;
+    }
+    .btn.ghost:disabled{opacity:.55;cursor:default}
+    .autofill-msg{font-size:11px;line-height:1.45;color:var(--camp-on);min-height:0}
+    .autofill-msg:empty{display:none}
+    .af-paste-wrap{margin-top:2px}
+    .af-paste-wrap summary{font-size:11px;font-weight:700;color:var(--camp-600);cursor:pointer;list-style:none}
+    .af-paste-wrap summary::-webkit-details-marker{display:none}
+    .af-paste-wrap summary::before{content:'+ ';font-weight:800}
+    .af-paste-wrap[open] summary::before{content:'− '}
+    .af-paste-wrap textarea{width:100%;margin:6px 0;font:inherit;font-size:12px;padding:8px 10px;border-radius:9px;border:1px solid var(--camp-line);resize:vertical}
+    .src-line{display:flex;gap:6px;align-items:center;margin:-6px 0 12px;font-size:11px;color:var(--ink-500)}
+    .src-line a{color:var(--camp-600);font-weight:700;text-decoration:none}
+    .src-line a:hover{text-decoration:underline}
+    .onsen-pill{
+      display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:800;letter-spacing:.02em;
+      color:#7a3d0f;background:#fff3e2;border:1px solid #f0cf9f;border-radius:4px;padding:1px 5px;margin-left:5px;
+    }
+    html[data-theme="dark"] .onsen-pill{color:#ffd7ab;background:#3a2a18;border-color:#5c4526}
+    .onsen-row{display:flex;align-items:flex-start;gap:7px;margin:0 0 12px;padding:8px 10px;border-radius:10px;background:var(--camp-tint);font-size:12px;line-height:1.5}
+    .onsen-row .os-k{font-weight:800;color:var(--camp-700);flex:0 0 auto}
+    .onsen-row .os-v{color:var(--ink-800)}
+    .onsen-row a{color:var(--camp-700);font-weight:700;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+    .onsen-row a:hover{color:var(--camp-600)}
+    .status-tag{
+      margin-left:auto;font-size:9.5px;font-weight:700;letter-spacing:.03em;color:var(--ink-500);
+      background:var(--ink-50);border:1px solid var(--ink-200);border-radius:4px;padding:1px 5px;
+    }
+
+    /* ---------- modal ---------- */
+    .modal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px}
+    .modal[hidden]{display:none}
+    .modal-backdrop{position:absolute;inset:0;background:rgba(9,26,18,.5)}
+    .modal-card{
+      position:relative;width:100%;max-width:620px;max-height:calc(100dvh - 32px);
+      background:var(--ink-0);border:1px solid var(--ink-200);border-radius:18px;
+      box-shadow:0 24px 70px rgba(0,0,0,.4);display:flex;flex-direction:column;overflow:hidden;
+      animation:cardIn .18s ease;
+    }
+    @keyframes cardIn{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+    .modal-head{display:flex;align-items:center;gap:10px;padding:15px 18px;border-bottom:1px solid var(--ink-200)}
+    .modal-head h2{margin:0;font-size:16px;color:var(--ink-900);font-weight:700;letter-spacing:.02em}
+    .icon-btn{
+      margin-left:auto;width:30px;height:30px;border-radius:8px;border:1px solid var(--ink-200);
+      background:var(--ink-0);color:var(--ink-500);font-size:18px;line-height:1;cursor:pointer;
+      display:grid;place-items:center;
+    }
+    .icon-btn:hover{background:var(--ink-50);color:var(--ink-800)}
+    #site-form{display:flex;flex-direction:column;min-height:0;flex:1}
+    .modal-body{padding:15px 18px 17px;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:11px;align-content:start}
+    .modal-foot{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--ink-200);background:var(--ink-0)}
+    .form-err{flex:1;color:#c04a3c;font-size:12.5px;font-weight:600}
+
+    .field{display:flex;flex-direction:column;gap:5px;min-width:0}
+    .field.span2{grid-column:1/-1}
+    .lbl{font-size:11.5px;font-weight:700;color:var(--ink-500);letter-spacing:.03em;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .req{color:#c04a3c;font-size:10px;border:1px solid rgba(196,74,60,.35);background:rgba(196,74,60,.08);border-radius:5px;padding:1px 5px;font-weight:700}
+    .hint{font-weight:500;color:var(--ink-500);font-size:11px;opacity:.9}
+    .field select,.field input[type=text],.field input[type=number],.field input[type=url],.field textarea{
+      width:100%;padding:9px 11px;border:1px solid var(--ink-200);border-radius:10px;
+      background:var(--ink-0);color:var(--ink-900);font:inherit;font-size:13.5px;outline:none;
+      transition:border-color .13s,box-shadow .13s;
+    }
+    .field textarea{resize:vertical;min-height:66px;line-height:1.6}
+    .field select:focus,.field input:focus,.field textarea:focus{border-color:var(--camp-600);box-shadow:0 0 0 3px var(--camp-tint)}
+    .field input::placeholder,.field textarea::placeholder{color:var(--ink-500);opacity:.65}
+
+    #pick-map{height:158px;border-radius:11px;border:1px solid var(--ink-200);overflow:hidden;background:var(--ink-50)}
+    .coord-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+
+    .fac-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:7px}
+    .fac-check{
+      display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--ink-200);
+      border-radius:10px;font-size:12.5px;cursor:pointer;background:var(--ink-0);color:var(--ink-800);
+      user-select:none;transition:border-color .13s,background .13s;
+    }
+    .fac-check:hover{border-color:var(--camp-line)}
+    .fac-check input{width:15px;height:15px;accent-color:var(--camp-600);cursor:pointer;flex:0 0 auto}
+    .fac-check:has(input:checked){border-color:var(--camp-line);background:var(--camp-tint);color:var(--camp-on);font-weight:600}
+
+    /* ---------- responsive ---------- */
+    .map-empty{
+      position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:1100;
+      background:var(--ink-0);border:1px solid var(--ink-200);border-radius:999px;
+      padding:8px 16px;font-size:12.5px;color:var(--ink-500);box-shadow:var(--shadow-card);
+      max-width:calc(100% - 36px);text-align:center;
+    }
+    .map-empty[hidden]{display:none}
+
+    @media (max-width:900px){
+      .topbar{padding:9px 12px;gap:9px}
+      .filterbar{padding:7px 12px;gap:8px}
+      .brand-text small{display:none}
+      .search{order:4;flex:1 0 100%;max-width:none;margin-left:0}
+      .btn-add{padding:8px 13px;font-size:12.5px}
+      .count{margin-left:auto}
+      .panel{
+        top:auto;left:0;right:0;bottom:0;width:auto;max-width:none;
+        max-height:100%;border-radius:18px 18px 0 0;border-left:0;border-right:0;border-bottom:0;
+        animation:sheetIn .22s ease;padding-bottom:env(safe-area-inset-bottom);
+      }
+      @keyframes sheetIn{from{opacity:.4;transform:translateY(26px)}to{opacity:1;transform:none}}
+      .photo-wrap{aspect-ratio:16/7}
+      .panel-body{padding:14px 16px 16px}
+      .panel-body h2{font-size:17.5px}
+      .modal{padding:0;align-items:flex-end}
+      .modal-card{max-width:none;max-height:94dvh;border-radius:18px 18px 0 0;border-bottom:0}
+      .modal-body{grid-template-columns:1fr}
+    }
+    @media (max-width:560px){
+      .btn-add .long{display:none}
+      .filter-label{display:none}
+      .chip{padding:6px 11px;font-size:12px}
+      .listbar{height:178px}
+      .listbar.collapsed{height:38px}
+      .listhead{padding:0 12px;height:38px}
+      .list-scroll{padding:9px 12px 11px;gap:9px}
+      .site-card{flex:0 0 232px;padding:9px 11px}
+      .list-toggle span{display:none}
+      .chips{
+        -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent);
+        mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent);
+        padding-right:8px;
+      }
+    }
+    @media (max-width:420px){
+      .brand-text strong{font-size:14px}
+      .count{padding:4px 8px;font-size:11px}
+    }
+  </style>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style id="static-tokens">
+  :root{
+    --ink-0:#ffffff; --ink-25:#f7f8f7; --ink-50:#f1f3f2; --ink-100:#eceeed; --ink-150:#e6e9e7;
+    --ink-200:#dfe3e1; --ink-300:#cdd3d0; --ink-400:#a6b0ab; --ink-500:#6b7772; --ink-600:#4d5a54;
+    --ink-700:#3a453f; --ink-800:#2c3531; --ink-900:#16201b;
+    --shadow-card:0 1px 3px rgba(12,38,25,.10); --shadow-flat:0 0 0 1px rgba(12,38,25,.06);
+    --font-sans:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Segoe UI",Roboto,Arial,sans-serif;
+  }
+  html[data-theme="dark"]{
+    --ink-0:#161c19; --ink-25:#121714; --ink-50:#1c2320; --ink-100:#222a26; --ink-150:#28302c;
+    --ink-200:#33403a; --ink-300:#44534c; --ink-400:#7c8a84; --ink-500:#9aa8a1; --ink-600:#b3c0ba;
+    --ink-700:#c9d4cf; --ink-800:#dbe4df; --ink-900:#f2f7f4;
+    --shadow-card:0 1px 3px rgba(0,0,0,.5); --shadow-flat:0 0 0 1px rgba(255,255,255,.06);
+  }
+  .toast-host{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:3000;display:flex;
+    flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+  .toast-host div{background:rgba(22,32,27,.94);color:#fff;font-size:12px;font-weight:700;padding:8px 14px;
+    border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.3);animation:tin .18s ease}
+  .toast-host div.danger{background:#8f2f2a}
+  @keyframes tin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  #btn-add{display:none!important}
+  #panel .panel-actions{display:none!important}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="loading">読み込み中...</div>
+    <div id="error" hidden></div>
+
+    <div id="content" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3.5 2.6 20h18.8L12 3.5Z"/><path d="M12 12.4V20"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>湯めぐりキャンプ場マップ</strong>
+            <small>関東・静岡のキャンプ場を地図で探す｜閲覧用・行った等は端末に保存</small>
+          </span>
+        </div>
+
+        <div class="search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.8"/><path d="m20.2 20.2-3.9-3.9"/>
+          </svg>
+          <input id="search" type="search" placeholder="名称・住所で絞り込み" autocomplete="off" aria-label="キャンプ場を検索">
+        </div>
+
+        <span class="count" id="count">0 件</span>
+
+        <button class="btn-add" id="btn-add" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span class="long">キャンプ場を</span>追加
+        </button>
+      </header>
+
+      <div class="filterbar" id="filterbar">
+        <span class="filter-label">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M7 12h10M10 18h4"/>
+          </svg>
+          絞り込み
+        </span>
+        <div class="chips" id="filter-chips" role="group" aria-label="条件で絞り込む"></div>
+        <button class="filter-clear" type="button" id="filter-clear" hidden>解除</button>
+      </div>
+
+      <div class="stage">
+        <div id="map" role="application" aria-label="キャンプ場の地図"></div>
+        <button class="recenter" id="btn-recenter" type="button">全体に戻る</button>
+        <div class="map-legend" aria-label="ピンの色の見かた">
+          <span class="lg"><i style="background:#2f6b4c"></i>通常</span>
+          <span class="lg"><i style="background:#8a938f"></i>行った</span>
+          <span class="lg"><i style="background:#d9781c"></i>行きたい</span>
+        </div>
+        <div class="map-empty" id="map-empty" hidden>該当するキャンプ場がありません</div>
+        <aside class="panel" id="panel" hidden aria-label="キャンプ場の詳細"></aside>
+      </div>
+
+      <section class="listbar" id="listbar" aria-label="キャンプ場の一覧">
+        <div class="listhead">
+          <span class="list-eyebrow">一覧</span>
+          <span class="list-count" id="list-count">0 件</span>
+          <span class="list-note" id="list-note" hidden>絞り込み中</span>
+          <button class="list-toggle" id="list-toggle" type="button" aria-expanded="true" aria-controls="list-scroll">
+            <span id="list-toggle-text">閉じる</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="list-toggle-icon"><path d="m6 15 6-6 6 6"/></svg>
+          </button>
+        </div>
+        <div class="list-scroll" id="list-scroll"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-backdrop" data-act="close-modal"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h2 id="modal-title">キャンプ場を追加</h2>
+        <button class="icon-btn" type="button" id="modal-close" aria-label="閉じる">&times;</button>
+      </div>
+
+      <form id="site-form" novalidate>
+        <div class="modal-body">
+          <div class="field span2 autofill">
+            <span class="lbl">公式サイトのURLから自動入力<span class="hint">URLを貼ると、名称・住所・料金・設備を読み取って入力します</span></span>
+            <div class="autofill-row">
+              <input id="f_url" type="url" placeholder="https://example-camp.jp/" autocomplete="off" inputmode="url">
+              <button class="btn ghost" type="button" id="btn-autofill">読み込む</button>
+            </div>
+            <span class="autofill-msg" id="autofill-msg"></span>
+            <details class="af-paste-wrap" id="af-paste-wrap">
+              <summary>自動で読み取れないときは、ページの本文を貼り付け</summary>
+              <textarea id="af-paste" rows="4" placeholder="公式サイトの本文をコピーしてここに貼り付け"></textarea>
+              <button class="btn ghost" type="button" id="btn-af-paste">この文章から入力</button>
+            </details>
+          </div>
+
+            <details class="af-guide" id="af-guide">
+              <summary>既存データと同じ精度で入力する手順</summary>
+              <ol>
+                <li>公式サイトのURLを上に貼って「読み込む」（名称・住所・料金・設備が入ります）</li>
+                <li>住所は番地まで。位置がずれていたら地図をクリックして合わせる</li>
+                <li>温泉は「施設名＋車何分」をメモに、分かる場合は温泉施設のURLも入力</li>
+                <li>料金は「大人1名 1,000円/泊」の形で。サイト料金しかなければその旨を書く</li>
+                <li>保存すると東京駅からの所要時間は自動計算されます</li>
+              </ol>
+            </details>
+
+          <label class="field span2">
+            <span class="lbl">名称 <b class="req">必須</b></span>
+            <input id="f_name" type="text" maxlength="80" placeholder="例）ふもとっぱらキャンプ場" autocomplete="off">
+          </label>
+
+          <label class="field span2">
+            <span class="lbl">住所</span>
+            <input id="f_address" type="text" maxlength="140" placeholder="例）静岡県富士宮市麓156" autocomplete="off">
+          </label>
+
+          <div class="field span2">
+            <span class="lbl">位置 <b class="req">必須</b><span class="hint">地図をクリック、またはピンをドラッグして指定</span></span>
+            <div id="pick-map"></div>
+            <div class="coord-row">
+              <label class="field">
+                <span class="lbl">緯度</span>
+                <input id="f_lat" type="number" step="0.000001" min="-90" max="90" inputmode="decimal" placeholder="35.398468">
+              </label>
+              <label class="field">
+                <span class="lbl">経度</span>
+                <input id="f_lng" type="number" step="0.000001" min="-180" max="180" inputmode="decimal" placeholder="138.565947">
+              </label>
+            </div>
+          </div>
+
+          <label class="field">
+            <span class="lbl">都道府県</span>
+            <select id="f_pref"></select>
+          </label>
+
+          <label class="field">
+            <span class="lbl">営業期間</span>
+            <input id="f_period" type="text" maxlength="80" placeholder="例）通年 / 4月〜11月" autocomplete="off">
+          </label>
+
+          <label class="field">
+            <span class="lbl">営業時間</span>
+            <input id="f_hours" type="text" maxlength="80" placeholder="例）受付 8:00〜17:00" autocomplete="off">
+          </label>
+
+          <label class="field">
+            <span class="lbl">料金</span>
+            <input id="f_price" type="text" maxlength="80" placeholder="例）大人1名 1,000円/泊" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="lbl">種別</span>
+            <span class="fac-check" style="display:inline-flex">
+              <input type="checkbox" id="f_auto" checked><span>オートキャンプ場（車をサイトに乗り入れ可）</span>
+            </span>
+          </label>
+
+          <div class="field">
+            <span class="lbl">東京駅からの所要時間</span>
+            <div class="drive-row" id="f_drive_note">— 保存時に自動計算します</div>
+          </div>
+
+          <label class="field">
+            <span class="lbl">ピンの色<span class="hint">自動＝行った:グレー / 行きたい:オレンジ</span></span>
+            <select id="f_pin">
+              <option value="">自動（行った・行きたいで変化）</option>
+              <option value="green">緑</option>
+              <option value="orange">オレンジ</option>
+              <option value="gray">グレー</option>
+              <option value="blue">青</option>
+              <option value="purple">紫</option>
+              <option value="red">赤</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="lbl">温泉<span class="hint">併設/10分以内</span></span>
+            <select id="f_onsen">
+              <option value="不明">不明・未確認</option>
+              <option value="併設">温泉・風呂が併設</option>
+              <option value="近隣">車10分以内に温泉</option>
+              <option value="圏外">車10分以内になし</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="lbl">温泉メモ</span>
+            <input id="f_onsen_note" type="text" maxlength="120" placeholder="例）○○温泉まで車5分" autocomplete="off">
+          </label>
+
+          <label class="field span2">
+            <span class="lbl">温泉施設のURL<span class="hint">詳細画面に「公式サイトを見る」を表示</span></span>
+            <input id="f_onsen_url" type="url" maxlength="300" placeholder="https://..." autocomplete="off">
+          </label>
+
+          <label class="field span2">
+            <span class="lbl">写真URL</span>
+            <input id="f_photo" type="url" placeholder="https://..." autocomplete="off">
+          </label>
+          <input id="f_source" type="hidden" value="">
+
+          <div class="field span2">
+            <span class="lbl">設備</span>
+            <div class="fac-checks" id="fac-checks"></div>
+          </div>
+
+          <label class="field span2">
+            <span class="lbl">備考メモ</span>
+            <textarea id="f_note" maxlength="600" placeholder="例）湖畔から富士山が一望できる。冬期は路面凍結に注意。"></textarea>
+          </label>
+        </div>
+
+        <div class="modal-foot">
+          <div class="qa" id="form-quality"></div>
+          <span class="form-err" id="form-err"></span>
+          <button type="button" class="btn ghost" id="modal-cancel">キャンセル</button>
+          <button type="submit" class="btn primary" id="modal-save">保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+<script type="application/json" id="seed">[{"id": 1, "name": "ふもとっぱらキャンプ場", "address": "静岡県富士宮市麓156", "lat": 35.3984679, "lng": 138.5659465, "photo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/%E5%AF%8C%E5%A3%AB%E5%B1%B1_%28%E6%9C%9D%E9%9C%A7%E9%AB%98%E5%8E%9F%29_-_Mt.Fuji_-_panoramio.jpg/1280px-%E5%AF%8C%E5%A3%AB%E5%B1%B1_%28%E6%9C%9D%E9%9C%A7%E9%AB%98%E5%8E%9F%29_-_Mt.Fuji_-_panoramio.jpg", "open_period": "通年（年末年始も営業）", "open_hours": "受付 8:30〜17:00 / チェックイン 13:00〜", "price": "大人1名 1,000円/泊・中学生以下 500円/泊・車1台 1,000円〜", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "富士山を正面に望む広大な牧草地サイト。区画なしの自由設営で、多くのサイトに車の乗り入れが可能。標高が高く朝晩は冷え込むため防寒具を。", "created_at": "2026-12-11 02:25:09.350420+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://www.fumotopara.com/", "data_status": "公式", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。あさぎり温泉『風の湯』車約9分", "onsen_url": "https://www.kazenoyu.net/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 130, "tokyo_drive_km": "158", "visited": false, "wishlist": false, "pin_color": null}, {"id": 2, "name": "浩庵キャンプ場", "address": "山梨県南巨摩郡身延町中之倉2926", "lat": 35.4727329, "lng": 138.5750091, "photo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/%E6%9C%AC%E6%A0%96%E6%B9%96%E3%81%AB%E6%98%A0%E3%82%8B%E5%AF%8C%E5%A3%AB%E5%B1%B1_Fuji_reflected_in_the_Motosuko_-_panoramio.jpg/1280px-%E6%9C%AC%E6%A0%96%E6%B9%96%E3%81%AB%E6%98%A0%E3%82%8B%E5%AF%8C%E5%A3%AB%E5%B1%B1_Fuji_reflected_in_the_Motosuko_-_panoramio.jpg", "open_period": "通年", "open_hours": "受付 8:00〜17:00", "price": "大人1名 1,000円/泊・小人 500円/泊・サイト使用料 1,000円〜", "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "本栖湖の北岸に位置し、湖畔から富士山を一望できる人気サイト。コインシャワーは24時間利用可。冬期は路面凍結に注意。", "created_at": "2026-12-11 02:25:09.350420+00:00", "prefecture": "山梨県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "最寄りは西湖・河口湖方面で車20分以上", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 125, "tokyo_drive_km": "133", "visited": false, "wishlist": false, "pin_color": null}, {"id": 3, "name": "本栖湖キャンプ場", "address": "山梨県南都留郡富士河口湖町本栖18", "lat": 35.4574226, "lng": 138.6006856, "photo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/21/%E6%9C%AC%E6%A0%96%E6%B9%96%E3%81%8B%E3%82%89%E5%AF%8C%E5%A3%AB%E5%B1%B1%E3%82%92%E8%A6%8B%E3%82%8B_-_panoramio.jpg/1280px-%E6%9C%AC%E6%A0%96%E6%B9%96%E3%81%8B%E3%82%89%E5%AF%8C%E5%A3%AB%E5%B1%B1%E3%82%92%E8%A6%8B%E3%82%8B_-_panoramio.jpg", "open_period": "4月下旬〜11月中旬（冬期閉場）", "open_hours": "受付 8:00〜17:00 / チェックイン 12:00〜", "price": "テント1張 1,000円・タープ 500円 / 大人1,000円・小中学生500円", "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "本栖湖の南岸に広がる湖畔サイト。水洗トイレ・炊事棟・給湯が整い、初心者やファミリーにも安心。オンライン予約可。", "created_at": "2026-12-11 02:25:09.350420+00:00", "prefecture": "山梨県", "region": "関東", "source_url": "http://www.motosuko-camp.com/", "data_status": "公式", "onsen_status": "圏外", "onsen_note": "最寄り温泉は車約30分", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 122, "tokyo_drive_km": "130", "visited": false, "wishlist": false, "pin_color": null}, {"id": 4, "name": "北軽井沢スウィートグラス", "address": "群馬県吾妻郡長野原町北軽井沢", "lat": 36.459924, "lng": 138.5763155, "photo_url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/%E6%B5%85%E9%96%93%E5%B1%B1%E9%9B%AA%E5%8C%96%E7%B2%A72%EF%BD%9E%E5%8C%97%E8%BB%BD%E4%BA%95%E6%B2%A2%E3%81%8B%E3%82%89_-_panoramio.jpg", "open_period": "通年（冬季は一部施設休業）", "open_hours": "チェックイン 14:00〜17:00 / チェックアウト 11:00", "price": "1サイト 4,000円〜／大人1名 1,100円・キャビン 20,000円〜", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "浅間山を望む森の中の高規格キャンプ場。全サイトにAC電源付き。焚き火台や薪のレンタル、ドッグランも完備。", "created_at": "2026-12-11 02:25:09.350420+00:00", "prefecture": "群馬県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "地蔵川温泉まで車約5分", "onsen_url": "https://jizogawa.com/spa.html", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 161, "tokyo_drive_km": "185", "visited": false, "wishlist": false, "pin_color": null}, {"id": 6, "name": "蒜山高原キャンプ場", "address": "岡山県真庭市蒜山上福田1205-40", "lat": 35.3086793, "lng": 133.6264067, "photo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Hiruzen_01.jpg/1280px-Hiruzen_01.jpg", "open_period": "4月〜11月", "open_hours": "受付 9:00〜17:00", "price": "大人1名 800円/泊・小人 400円/泊・ACサイト 3,000円〜", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "蒜山三座を一望する高原サイト。ジャージー牛の放牧地が近く、朝霧の景色が人気。車で10分圏内に温泉施設あり。", "created_at": "2026-12-11 02:25:09.350420+00:00", "prefecture": "岡山県", "region": "中国", "source_url": null, "data_status": "参考", "onsen_status": null, "onsen_note": null, "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 561, "tokyo_drive_km": "700", "visited": false, "wishlist": false, "pin_color": null}, {"id": 12, "name": "カンパーニャ嬬恋キャンプ場", "address": "群馬県吾妻郡嬬恋村干俣バラギ高原", "lat": 36.54147, "lng": 138.47706, "photo_url": null, "open_period": "通年", "open_hours": "チェックイン 13:00〜17:00", "price": "大人1名 1,500円前後 / ACサイト 6,000円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "標高約1,200m、浅間山を望む草原サイト。AC電源付きの区画サイトあり。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "群馬県", "region": "関東", "source_url": "https://camp.muji.com/tsumagoi/", "data_status": "公式", "onsen_status": "近隣", "onsen_note": "嬬恋バラギ温泉まで徒歩7〜8分（場内シャワーなし）", "onsen_url": "https://rapan.net/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 181, "tokyo_drive_km": "203", "visited": false, "wishlist": false, "pin_color": null}, {"id": 13, "name": "丸沼高原オートキャンプ場", "address": "群馬県利根郡片品村東小川4658-58", "lat": 36.81386, "lng": 139.33723, "photo_url": null, "open_period": "4月〜11月", "open_hours": "受付 8:00〜17:00", "price": "大人1名 1,200円 / 小学生 700円・区画 3,500円〜6,000円", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "ロープウェイ山麓の標高約1,400m。夏でも涼しく、夜は冷え込む。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "群馬県", "region": "関東", "source_url": "https://www.marunuma.jp/green/camp/", "data_status": "公式", "onsen_status": "併設", "onsen_note": "場内の日帰り温泉施設", "onsen_url": "https://www.marunuma.jp/green/spa/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 167, "tokyo_drive_km": "194", "visited": false, "wishlist": false, "pin_color": null}, {"id": 14, "name": "メープル那須高原キャンプグランド", "address": "栃木県那須郡那須町高久乙2333-130", "lat": 37.06945, "lng": 139.98453, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,000円前後 / ACサイト 6,000円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "那須高原の森に囲まれた区画サイト。近隣に温泉施設が多い。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "栃木県", "region": "関東", "source_url": "https://www.maple-nasu.com/", "data_status": "公式", "onsen_status": "併設", "onsen_note": "場内に無料のお風呂（温泉ではなく沸かし湯）", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 157, "tokyo_drive_km": "187", "visited": false, "wishlist": false, "pin_color": null}, {"id": 16, "name": "サンタヒルズ", "address": "栃木県那須郡那珂川町三輪967", "lat": 36.75409, "lng": 140.08378, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,100円前後 / ACサイト 6,500円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "ツリーハウスやコテージも選べる。場内の小川で川遊びができる。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "栃木県", "region": "関東", "source_url": "https://santahills.co.jp/", "data_status": "公式", "onsen_status": "圏外", "onsen_note": "車15分圏内に温泉が2か所（公式記載）", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 140, "tokyo_drive_km": "162", "visited": false, "wishlist": false, "pin_color": null}, {"id": 17, "name": "大洗サンビーチキャンプ場", "address": "茨城県東茨城郡大洗町大貫町", "lat": 36.29418, "lng": 140.55852, "photo_url": null, "open_period": "4月〜11月", "open_hours": "受付 8:00〜17:00", "price": "大人1名 1,000円前後 / ACサイト 5,000円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "サンビーチまで徒歩すぐ。海沿いで風が強い日が多い。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "茨城県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "潮騒の湯まで徒歩約4分", "onsen_url": "https://www.siosai.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 108, "tokyo_drive_km": "122", "visited": false, "wishlist": false, "pin_color": null}, {"id": 18, "name": "涸沼自然公園キャンプ場", "address": "茨城県東茨城郡茨城町中石崎2263", "lat": 36.28857, "lng": 140.50203, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人 500円（16歳以上）・小人 200円（5歳以上16歳未満）", "has_toilet": true, "has_shower": false, "has_power": false, "has_hot_shower": false, "has_shop": false, "has_trash": true, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "涸沼に沈む夕日が名物。フリーサイト中心で料金が安い。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "茨城県", "region": "関東", "source_url": "https://www.town.ibaraki.lg.jp/gyousei/kenkoukaigo/sports/koen/park/001476.html", "data_status": "公式", "onsen_status": "不明", "onsen_note": "周辺の温泉情報を確認できず", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 103, "tokyo_drive_km": "116", "visited": false, "wishlist": false, "pin_color": null}, {"id": 19, "name": "キャンピングヒルズ鴨川", "address": "千葉県鴨川市宮2015-62", "lat": 35.09535, "lng": 140.07852, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,200円前後 / ACサイト 6,000円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "海まで車で5分。区画が広く初心者に向く。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "http://www.kamogawacamp.jp/", "data_status": "公式", "onsen_status": "併設", "onsen_note": "場内に露天風呂（温泉ではなくハーブ風呂・大人500円）", "onsen_url": "https://www.kamogawacamp.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 92, "tokyo_drive_km": "96", "visited": false, "wishlist": false, "pin_color": null}, {"id": 20, "name": "清和県民の森キャンプ場", "address": "千葉県君津市", "lat": 35.17557, "lng": 140.01746, "photo_url": null, "open_period": "通年", "open_hours": "受付 8:30〜17:00", "price": "大人1名 300円前後＋サイト料（県民割あり）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "房総の森の県営施設。オートサイトとバンガロー。要予約。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "千葉県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "小糸川温泉まで車約28分", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 73, "tokyo_drive_km": "80", "visited": false, "wishlist": false, "pin_color": null}, {"id": 21, "name": "キャンプマナビス", "address": "千葉県館山市", "lat": 34.91503, "lng": 139.82768, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,300円前後 / ACサイト 6,000円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "海まで徒歩1分の南房総。夜は星空がきれい。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "千葉県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "併設", "onsen_note": "センターハウス3階に源泉かけ流し温泉", "onsen_url": "https://campmanavis.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 98, "tokyo_drive_km": "115", "visited": false, "wishlist": false, "pin_color": null}, {"id": 24, "name": "ウェルキャンプ西丹沢", "address": "神奈川県足柄上郡山北町", "lat": 35.47212, "lng": 139.06439, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,000円前後 / ACサイト 5,500円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "西丹沢の渓流沿い。場内に露天風呂がある。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "神奈川県", "region": "関東", "source_url": null, "data_status": "参考", "onsen_status": "併設", "onsen_note": "場内に露天風呂（原則土曜営業・温泉かは要確認）", "onsen_url": "https://well-camp.com/facility/bath/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 95, "tokyo_drive_km": "103", "visited": false, "wishlist": false, "pin_color": null}, {"id": 25, "name": "青根キャンプ場", "address": "神奈川県相模原市緑区青根807", "lat": 35.5474, "lng": 139.13649, "photo_url": null, "open_period": "4月〜11月", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,000円前後", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "道志川沿い。川遊びとバンガローが人気。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "神奈川県", "region": "関東", "source_url": "https://aonecamp.jp/", "data_status": "公式", "onsen_status": "併設", "onsen_note": "緑の休暇村内の日帰り温泉『いやしの湯』（徒歩圏）", "onsen_url": "https://www.iyashinoyu.org/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 88, "tokyo_drive_km": "75", "visited": true, "wishlist": false, "pin_color": null}, {"id": 28, "name": "長瀞オートキャンプ場", "address": "埼玉県秩父郡長瀞町大字井戸559-1", "lat": 36.10486, "lng": 139.11394, "photo_url": null, "open_period": "通年", "open_hours": "受付 9:00〜17:00", "price": "大人1名 1,000円前後 / ACサイト 5,500円前後・1泊", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": true, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "荒川のライン下りが近い。AC電源付き区画あり。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "埼玉県", "region": "関東", "source_url": "https://www.nagatoro-camp.com/", "data_status": "公式", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。秩父温泉『満願の湯』車約21分", "onsen_url": "https://www.chichibuonsen.co.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 85, "tokyo_drive_km": "94", "visited": false, "wishlist": false, "pin_color": null}, {"id": 29, "name": "西湖自由キャンプ場", "address": "山梨県南都留郡富士河口湖町西湖1003-2", "lat": 35.50282, "lng": 138.68493, "photo_url": null, "open_period": "4月〜11月", "open_hours": "受付 8:00〜17:00", "price": "大人1名 1,000円前後", "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "西湖のほとりの静かなサイト。電源なし・売店なし。", "created_at": "2026-12-11 02:55:53.150921+00:00", "prefecture": "山梨県", "region": "関東", "source_url": "https://saiko-jiyuu.camp/", "data_status": "公式", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。富士西湖温泉『いずみの湯』車約1分（0.1km）", "onsen_url": "https://izuminoyu.hamayouresort.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 117, "tokyo_drive_km": "121", "visited": false, "wishlist": false, "pin_color": null}, {"id": 39, "name": "朝霧ジャンボリーオートキャンプ場", "address": "静岡県富士宮市猪之頭1162-3", "lat": 35.384968, "lng": 138.580505, "photo_url": null, "open_period": "通年・年中無休", "open_hours": null, "price": "入場料 大人1,100円 / 子ども550円・サイト利用料1,650円〜4,070円", "has_toilet": true, "has_shower": false, "has_power": true, "has_hot_shower": false, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": true, "has_kitchen": false, "note": "朝霧高原の区画サイト中心のオートキャンプ場。電源付きサイトあり。", "created_at": "2026-12-11 06:09:28.720252+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://asagiri-camp.net/", "data_status": "公式", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。あさぎり温泉『風の湯』車約8分", "onsen_url": "https://www.kazenoyu.net/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 127, "tokyo_drive_km": "157", "visited": false, "wishlist": false, "pin_color": null}, {"id": 40, "name": "十里木高原キャンプ場（MOSS CAMP）", "address": "静岡県裾野市須山2427-1", "lat": 35.288483, "lng": 138.77327, "photo_url": null, "open_period": null, "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": false, "note": "富士山南麓・十里木高原のキャンプ場。場内に貸切温泉（SPA）あり。料金は公式サイトでご確認ください。", "created_at": "2026-12-11 06:09:28.720252+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://moss-camp.jp/", "data_status": "公式", "onsen_status": "併設", "onsen_note": "場内に貸切温泉（SPA）", "onsen_url": "https://moss-camp.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 108, "tokyo_drive_km": "127", "visited": false, "wishlist": false, "pin_color": null}, {"id": 42, "name": "河津七滝オートキャンプ場", "address": "静岡県賀茂郡河津町梨本470-1", "lat": 34.79964, "lng": 138.92696, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "河津七滝の渓流沿い。オートサイトA/B・バンガロー・クアコテージ。車はサイト横付け可", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://www.nanatakiauto.com/", "data_status": "参考", "onsen_status": "併設", "onsen_note": "場内に24時間入れる露天風呂（公式表記は温泉）。岩盤浴もあり", "onsen_url": "https://www.nanatakiauto.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 174, "tokyo_drive_km": "172.6", "visited": false, "wishlist": false, "pin_color": null}, {"id": 43, "name": "河津オートキャンプ場", "address": "静岡県賀茂郡河津町川津筏場555", "lat": 34.799564, "lng": 138.982498, "photo_url": null, "open_period": "3月中旬〜11月末", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "川津筏場のオートキャンプ場。ハンモックサイト・ホームキャビンあり、場内Wi-Fi完備", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "併設", "onsen_note": "場内に無料の露天風呂", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 189, "tokyo_drive_km": "179.0", "visited": false, "wishlist": false, "pin_color": null}, {"id": 44, "name": "雲見夕陽と潮騒の岬オートキャンプ場", "address": "静岡県賀茂郡松崎町雲見塩谷83-1", "lat": 34.7148, "lng": 138.74353, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "駿河湾越しの夕日が名物。オートサイトとロッジ。清掃管理が評判", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "併設", "onsen_note": "場内に展望風呂（家族で貸切入浴可）", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 180, "tokyo_drive_km": "202.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 45, "name": "西伊豆オートキャンプ場", "address": "静岡県賀茂郡西伊豆町大沢里424-1", "lat": 34.821407, "lng": 138.850006, "photo_url": null, "open_period": "通年（火・水定休、祝日は変更あり）", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "清流仁科川沿い。26区画＋キャビン・バンガロー。ウォシュレットトイレ・温水洗い場", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://www.241z-autocamp.com/", "data_status": "参考", "onsen_status": "併設", "onsen_note": "場内に無料の岩風呂（地下水を沸かした沸かし湯）", "onsen_url": "https://www.241z-autocamp.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 166, "tokyo_drive_km": "182.9", "visited": false, "wishlist": false, "pin_color": null}, {"id": 46, "name": "キャンプ黄金崎", "address": "静岡県賀茂郡西伊豆町宇久須", "lat": 34.84964, "lng": 138.805862, "photo_url": null, "open_period": null, "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "黄金崎公園内のシーサイドサイト。夕方に岸壁が黄金色に染まる。コテージあり", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。土肥温泉『元湯温泉』車約11分", "onsen_url": "https://toi-annai.com/attraction/attraction_facility/motoyuonsen/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 157, "tokyo_drive_km": "183.1", "visited": false, "wishlist": false, "pin_color": null}, {"id": 47, "name": "さざ波キャンプ場", "address": "静岡県伊豆市土肥2906-3", "lat": 34.898369, "lng": 138.795731, "photo_url": null, "open_period": "3月1日〜11月末", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "土肥の小規模サイト。海まで徒歩圏、コンビニ・ドラッグストア至近", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。土肥温泉『元湯温泉』車約3分", "onsen_url": "https://toi-annai.com/attraction/attraction_facility/motoyuonsen/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 148, "tokyo_drive_km": "170.7", "visited": false, "wishlist": false, "pin_color": null}, {"id": 48, "name": "入間キャンプ村", "address": "静岡県賀茂郡南伊豆町入間970", "lat": 34.63, "lng": 138.81295, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "場内にプール。釣り・シュノーケリング、5〜6月はホタルも。オートサイト＋バンガロー", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。下賀茂温泉『銀の湯会館』車約8分", "onsen_url": "https://ginnoyu-kaikan.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 194, "tokyo_drive_km": "220.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 49, "name": "もちこし来楽歩", "address": "静岡県伊豆市持越692", "lat": 34.891731, "lng": 138.884811, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "各区画にAC電源・水道・野外炉を完備。区画が広く初心者・女性向け", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。天城湯ヶ島温泉郷まで車約9分", "onsen_url": "https://amagigoe.jp/spa/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 144, "tokyo_drive_km": "159.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 50, "name": "だるま山キャンプ場", "address": "静岡県伊豆市大沢1018-1", "lat": 34.980358, "lng": 138.858307, "photo_url": null, "open_period": "3月第3土曜〜11月30日", "open_hours": null, "price": null, "has_toilet": true, "has_shower": false, "has_power": false, "has_hot_shower": false, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "標高600mの公営サイト。駿河湾・富士山の展望。達磨山ハイキングの起点", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。修善寺温泉まで車約14分", "onsen_url": "https://www.shuzenji-kankou.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 140, "tokyo_drive_km": "153.6", "visited": false, "wishlist": false, "pin_color": null}, {"id": 51, "name": "細野高原ツリーハウスキャンプ場", "address": "静岡県賀茂郡東伊豆町稲取細野高原3150", "lat": 34.785805, "lng": 139.035568, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "細野高原入口の森。生きた木を基礎にしたツリーハウスとオートサイト", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "近隣", "onsen_note": "場内に温泉なし。稲取温泉まで車約7分", "onsen_url": "https://inatorionsen.or.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 187, "tokyo_drive_km": "155.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 52, "name": "萬城の滝キャンプ場", "address": "静岡県伊豆市地蔵堂776-1", "lat": 34.90637, "lng": 138.99429, "photo_url": null, "open_period": "シーズン営業（12/15〜2/5冬季休業）", "open_hours": null, "price": null, "has_toilet": true, "has_shower": false, "has_power": false, "has_hot_shower": false, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "萬城の滝の傍。木漏れ日の広場と遊歩道。オートサイト＋バンガロー", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "天城湯ヶ島温泉まで車約33分", "onsen_url": null, "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 150, "tokyo_drive_km": "155.8", "visited": false, "wishlist": false, "pin_color": null}, {"id": 53, "name": "南伊豆夕日ヶ丘キャンプ場", "address": "静岡県賀茂郡南伊豆町伊浜2222", "lat": 34.699558, "lng": 138.766708, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "海を見下ろす高台のサイト。全サイトペット可、AC電源オプションあり", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": "https://www.yu-higaoka-camp.com/", "data_status": "参考", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。堂ヶ島温泉まで車約11分", "onsen_url": "http://www.doh.co.jp/hotspa/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 184, "tokyo_drive_km": "205.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 54, "name": "沼津市民の森キャンプ場", "address": "静岡県沼津市西浦河内506", "lat": 34.994728, "lng": 138.861481, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": false, "has_power": false, "has_hot_shower": false, "has_shop": false, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "市制60周年記念で整備された公営施設。テントサイト・ケビンが予約制（無料）", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。修善寺温泉まで車約28分", "onsen_url": "https://www.shuzenji-kankou.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 134, "tokyo_drive_km": "144.6", "visited": false, "wishlist": false, "pin_color": null}, {"id": 55, "name": "ワンダーフォレストTERRA", "address": "静岡県賀茂郡南伊豆町下賀茂899", "lat": 34.634811, "lng": 138.860596, "photo_url": null, "open_period": "通年", "open_hours": null, "price": null, "has_toilet": true, "has_shower": true, "has_power": false, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": false, "has_ac_power": false, "has_kitchen": true, "note": "2.5万坪の自然郷。ティピー・ツリーハウス・オートサイトなど多彩", "created_at": "2026-12-11 06:26:48.968015+00:00", "prefecture": "静岡県", "region": "中部", "source_url": null, "data_status": "参考", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。下賀茂温泉『銀の湯会館』車約8分", "onsen_url": "https://ginnoyu-kaikan.jp/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 196, "tokyo_drive_km": "218.9", "visited": false, "wishlist": false, "pin_color": null}, {"id": 60, "name": "成田ゆめ牧場オートキャンプ場", "address": "千葉県成田市名木730-3", "lat": 35.868221, "lng": 140.39566, "photo_url": null, "open_period": "通年（不定休あり）", "open_hours": "平日9:30〜15:00 / 土9:30〜17:00", "price": "電源サイト・フリーサイト（料金は公式サイト参照）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "成田ゆめ牧場内。電源区画は約9m×9m、一般サイトはフリー。24時間シャワー・売店・レンタル充実。チェックイン9:30と早め。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "https://www.yumebokujo.com/camp.html", "data_status": "公式", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。圏央道 下総IC至近で周辺に温泉施設はない（24時間シャワーあり）。", "onsen_url": "", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 69, "tokyo_drive_km": "77.3", "visited": false, "wishlist": false, "pin_color": null}, {"id": 61, "name": "イレブンオートキャンプパーク", "address": "千葉県君津市栗坪300", "lat": 35.28257, "lng": 140.065186, "photo_url": null, "open_period": "通年", "open_hours": "IN 13:00 / OUT 11:00", "price": "区画3,300円〜（+入場料 大人1,100円・子供550円）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": true, "has_ac_power": true, "has_kitchen": false, "note": "1区画約120㎡でタープも余裕。鯉釣り堀・クライミング・トランポリン・ラジコン等の遊具多数。都内から約1時間。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "https://www.eleven-camp.com/", "data_status": "公式", "onsen_status": "不明", "onsen_note": "近隣に日帰り入浴施設があるが温泉かは未確認。場内は温水シャワー。", "onsen_url": "", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 64, "tokyo_drive_km": "66.3", "visited": false, "wishlist": false, "pin_color": null}, {"id": 62, "name": "柿山田オートキャンプガーデン", "address": "千葉県君津市東粟倉", "lat": 35.2445, "lng": 139.99964, "photo_url": null, "open_period": null, "open_hours": "IN 13:00 / OUT 11:00", "price": null, "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": false, "has_trash": false, "pet_ok": true, "has_ac_power": false, "has_kitchen": true, "note": "小糸川に囲まれたファミリー専用場。ドッグラン・バドミントン・フットサル・トレーラーハウス。AC電源オプションあり。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "http://www.kakiyamada-autocamp.hello-net.info/", "data_status": "参考", "onsen_status": "不明", "onsen_note": "周辺の温泉・入浴施設は未確認。", "onsen_url": "", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 64, "tokyo_drive_km": "68.5", "visited": false, "wishlist": false, "pin_color": null}, {"id": 63, "name": "九十九里オートキャンプ場 太陽と海", "address": "千葉県旭市東足洗2746-10", "lat": 35.699959, "lng": 140.684097, "photo_url": null, "open_period": "通年", "open_hours": "IN 13:00 / OUT 11:00", "price": "電源付70㎡ 5,000円〜／電源なし 4,000円〜（2名基本）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "海まで徒歩5分。オートサイトは70㎡/100㎡で電源完備。ジャグジー露天風呂・コインランドリー・レンタルあり。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "https://tandu.jp/", "data_status": "公式", "onsen_status": "不明", "onsen_note": "近隣に温泉施設があるが施設名・距離は未確認（場内はジャグジー風呂）。", "onsen_url": "", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 96, "tokyo_drive_km": "108.3", "visited": false, "wishlist": false, "pin_color": null}, {"id": 64, "name": "勝浦つるんつるん温泉オートキャンプ場", "address": "千葉県勝浦市松野1143", "lat": 35.204887, "lng": 140.269135, "photo_url": null, "open_period": "通年", "open_hours": "IN 13:00〜16:00 / OUT 11:00", "price": "1サイト 5,000円（AC電源付6,000円）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "川まで徒歩1分。直火OK・薪サービス。ログキャビン/ロッジあり。名湯百選の勝浦温泉に日帰り入浴可（大人500円）。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "http://katuuraonsen.com/camp/camp.html", "data_status": "公式", "onsen_status": "併設", "onsen_note": "場内の勝浦つるんつるん温泉（名湯百選・大人500円）", "onsen_url": "http://katuuraonsen.com/", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 92, "tokyo_drive_km": "99.0", "visited": false, "wishlist": false, "pin_color": null}, {"id": 65, "name": "森のまきばオートキャンプ場", "address": "千葉県袖ケ浦市林1-3", "lat": 35.39078, "lng": 140.06961, "photo_url": null, "open_period": "通年", "open_hours": "IN 10:00〜16:00 / OUT 翌15:00", "price": "大人2,300円・小人1,200円／車500円（1泊2日）", "has_toilet": true, "has_shower": true, "has_power": true, "has_hot_shower": true, "has_shop": true, "has_trash": false, "pet_ok": true, "has_ac_power": true, "has_kitchen": true, "note": "都心から約60分。草原の開放的なサイトでドッグラン併設。完全オンライン予約制・現金のみ。", "created_at": "2026-12-11 07:05:08.959929+00:00", "prefecture": "千葉県", "region": "関東", "source_url": "https://www.morimaki-camp.com/", "data_status": "公式", "onsen_status": "圏外", "onsen_note": "場内に温泉なし。周辺に温泉施設はない（温水シャワーあり）。", "onsen_url": "", "site_type": "オートキャンプ場", "is_auto": true, "tokyo_drive_min": 58, "tokyo_drive_km": "56.7", "visited": false, "wishlist": false, "pin_color": null}]</script>
+
+<script>
+/* static build: data embedded; personal marks kept in this browser only */
+(function () {
+  const SEED = JSON.parse(document.getElementById('seed').textContent);
+  let store = JSON.parse(JSON.stringify(SEED));
+  const KEY = 'campmap-personal-v1';
+  const FIELDS = ['visited', 'wishlist', 'pin_color'];
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+    store.forEach((r) => { if (saved[r.id]) Object.assign(r, saved[r.id]); });
+  } catch (e) {}
+
+  function persist() {
+    const out = {};
+    store.forEach((r) => {
+      const seed = SEED.find((s) => s.id === r.id);
+      if (!seed) return;
+      const d = {};
+      FIELDS.forEach((k) => { if ((r[k] || null) !== (seed[k] || null)) d[k] = r[k]; });
+      if (Object.keys(d).length) out[r.id] = d;
+    });
+    try { localStorage.setItem(KEY, JSON.stringify(out)); } catch (e) {}
+  }
+
+  window.agentdb = {
+    async executeQuery(name, params) {
+      params = params || {};
+      if (name === 'load_campsites') return { rows: JSON.parse(JSON.stringify(store)), row_count: store.length };
+      const i = store.findIndex((s) => s.id === params.id);
+      if (name === 'set_visit' && i >= 0) {
+        store[i].visited = params.visited; store[i].wishlist = params.wishlist;
+        persist(); return { rows: [store[i]], row_count: 1 };
+      }
+      if (name === 'set_pin_color' && i >= 0) {
+        store[i].pin_color = params.pin_color; persist(); return { rows: [store[i]], row_count: 1 };
+      }
+      return { rows: [], row_count: 0 };
+    },
+    async confirm() { return true; },
+    async alert() {},
+    async prompt() { return null; },
+    download() {},
+  };
+
+  window.gsDash = {
+    esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
+    toast(msg, o) {
+      let host = document.querySelector('.toast-host');
+      if (!host) { host = document.createElement('div'); host.className = 'toast-host'; document.body.appendChild(host); }
+      const el = document.createElement('div');
+      el.textContent = msg;
+      if (o && o.tone === 'danger') el.className = 'danger';
+      host.appendChild(el);
+      setTimeout(() => el.remove(), 2200);
+    },
+  };
+})();
+</script>
+
+<script>
+// キャンプ場マップ — page logic
+// Map + detail panel + add/edit/delete form.
+
+const FACILITIES = [
+  ['has_toilet', 'トイレ'],
+  ['has_shower', 'シャワー'],
+  ['has_power', '電源'],
+  ['has_hot_shower', '温水シャワー'],
+  ['has_shop', '売店'],
+  ['has_trash', 'ゴミ箱'],
+  ['pet_ok', 'ペット可'],
+  ['has_ac_power', 'AC電源'],
+  ['has_kitchen', '炊事場'],
+];
+
+const ONSEN = {
+  併設: '温泉・風呂が併設',
+  近隣: '車10分以内に温泉',
+  圏外: '車10分以内になし',
+  不明: '温泉情報なし',
+};
+
+const APP_REGION = '関東';
+const KANTO_PREFS = ['東京都', '神奈川県', '埼玉県', '千葉県', '茨城県', '栃木県', '群馬県', '山梨県', '静岡県'];
+const PREF_REGION = {
+  東京都: '関東', 神奈川県: '関東', 埼玉県: '関東', 千葉県: '関東',
+  茨城県: '関東', 栃木県: '関東', 群馬県: '関東', 山梨県: '関東',
+  静岡県: '中部', 長野県: '中部', 北海道: '北海道', 岡山県: '中国',
+};
+const KANTO_BOUNDS = L.latLngBounds([34.50, 138.05], [37.10, 141.35]);
+
+const CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M13.2 4.4 6.4 11.2 2.8 7.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const TENT_SVG = '<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"><circle cx="17.2" cy="5.6" r="1.7"/><path d="M1.8 19.2h20.4"/><path d="m4.2 19.2 5.6-9.4 3.3 5.5"/><path d="m10.6 19.2 4.7-8.1 4.9 8.1"/></svg>';
+const PIN_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
+
+// Basemap chain: a provider that blocks the request (or is unreachable) falls
+// back to the next one automatically, so the map never sits on a blank canvas.
+const BASEMAPS = [
+  {
+    id: 'gsi',
+    url: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
+    options: {
+      maxZoom: 18,
+      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>',
+    },
+  },
+  {
+    id: 'esri-topo',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    options: {
+      maxZoom: 18,
+      attribution: 'Tiles &copy; <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>',
+    },
+  },
+  {
+    id: 'esri-street',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    options: {
+      maxZoom: 18,
+      attribution: 'Tiles &copy; <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>',
+    },
+  },
+];
+
+function addBaseLayer(m, silent) {
+  let idx = 0;
+  let layer = null;
+  let errors = 0;
+  let switching = false;
+
+  function mount(i) {
+    const cfg = BASEMAPS[i];
+    layer = L.tileLayer(cfg.url, cfg.options).addTo(m);
+    layer.on('load', () => { errors = 0; });
+    layer.on('tileerror', () => {
+      errors += 1;
+      if (switching || errors < 4 || i + 1 >= BASEMAPS.length) return;
+      switching = true;
+      window.setTimeout(() => {
+        if (m !== map && m !== pickMap) return;
+        m.removeLayer(layer);
+        mount(i + 1);
+        switching = false;
+        errors = 0;
+        if (!silent) console.log('[render] basemap fallback ->', BASEMAPS[i + 1].id);
+      }, 250);
+    });
+  }
+
+  mount(0);
+}
+
+let sites = [];
+let listKey = '';
+const activeFilters = new Set();
+let map = null;
+let markerLayer = null;
+let activeId = null;
+let editing = null;
+let coordsAuto = false;   // フォームの緯度経度が地図中心の仮置きか
+let afToken = 0;          // 自動入力の世代（フォームを閉じたら古い結果を捨てる）
+let pickMap = null;
+let pickMarker = null;
+let mounted = false;
+
+const $ = (id) => document.getElementById(id);
+
+function esc(v) {
+  const s = v === null || v === undefined ? '' : String(v);
+  if (window.gsDash && typeof gsDash.esc === 'function') return gsDash.esc(s);
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function toast(msg, tone) {
+  if (window.gsDash && typeof gsDash.toast === 'function') gsDash.toast(msg, { tone: tone || 'success' });
+}
+
+const PIN_COLORS = [
+  ['auto', '自動'],
+  ['green', '緑'],
+  ['orange', 'オレンジ'],
+  ['gray', 'グレー'],
+  ['blue', '青'],
+  ['purple', '紫'],
+  ['red', '赤'],
+];
+
+function pinColor(s) {
+  const manual = (s.pin_color || '').trim();
+  if (manual && manual !== 'auto') return manual;
+  if (s.visited) return 'gray';
+  if (s.wishlist) return 'orange';
+  return 'green';
+}
+
+function pinIcon(color, active) {
+  return L.divIcon({
+    className: 'camp-marker c-' + (color || 'green') + (active ? ' is-active' : ''),
+    html: '<span class="camp-pin"></span>',
+    iconSize: [32, 34],
+    iconAnchor: [16, 33],
+  });
+}
+
+/* ---------------- map ---------------- */
+
+function buildMap() {
+  if (map) return;
+  map = L.map('map', {
+    zoomControl: false,
+    minZoom: 4,
+    maxZoom: 18,
+    worldCopyJump: true,
+  }).setView([35.95, 139.55], 8);
+
+  addBaseLayer(map, false);
+
+  L.control.zoom({ position: 'topleft' }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+  map.on('click', () => { if (activeId !== null) closePanel(); });
+
+  map.invalidateSize();
+  window.setTimeout(() => map && map.invalidateSize(), 120);
+
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => { if (map) map.invalidateSize(); });
+    ro.observe($('map'));
+  }
+}
+
+function drawMarkers(fit) {
+  if (!map || !markerLayer) return;
+  markerLayer.clearLayers();
+
+  const q = ($('search').value || '').trim().toLowerCase();
+  const shown = sites.filter((s) => {
+    if (!passesFilters(s)) return false;
+    if (!q) return true;
+    return (s.name || '').toLowerCase().includes(q) || (s.address || '').toLowerCase().includes(q);
+  });
+  const filtering = q.length > 0 || activeFilters.size > 0;
+
+  if (activeId !== null && !shown.some((s) => s.id === activeId)) closePanel();
+
+  const pts = [];
+  shown.forEach((s) => {
+    const m = L.marker([Number(s.lat), Number(s.lng)], {
+      icon: pinIcon(pinColor(s), s.id === activeId),
+      title: s.name,
+      riseOnHover: true,
+    });
+    m.on('click', () => openSite(s.id));
+    m.addTo(markerLayer);
+    pts.push([Number(s.lat), Number(s.lng)]);
+  });
+
+  if (fit && q && pts.length) {
+    map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 11, animate: true });
+  }
+
+  const empty = $('map-empty');
+  if (empty) {
+    if (sites.length === 0) {
+      empty.textContent = 'キャンプ場がまだありません。「キャンプ場を追加」から登録できます。';
+      empty.hidden = false;
+    } else if (filtering && shown.length === 0) {
+      empty.textContent = '条件に合うキャンプ場がありません。絞り込みを解除してみてください。';
+      empty.hidden = false;
+    } else {
+      empty.hidden = true;
+    }
+  }
+
+  updateCount(shown.length);
+  renderList(shown);
+  console.log('[render] markers', shown.length, 'of', sites.length);
+}
+
+/* ---------------- bottom list ---------------- */
+
+function prefRank(s) {
+  const i = KANTO_PREFS.indexOf(s.prefecture);
+  return i < 0 ? 99 : i;
+}
+
+function shortPrice(price) {
+  const p = String(price || '').trim();
+  if (!p) return '料金未登録';
+  return p.split('/')[0].trim();
+}
+
+function onsenText(s) {
+  const st = s.onsen_status || '不明';
+  const base = ONSEN[st] || ONSEN['不明'];
+  const note = (s.onsen_note || '').trim();
+  return note ? base + '：' + note : base;
+}
+
+const TOKYO_STATION = [35.681236, 139.767125];
+
+function fmtDrive(min, km) {
+  const m = Number(min);
+  if (!isFinite(m) || m <= 0) return '';
+  const h = Math.floor(m / 60);
+  const rest = Math.round(m % 60);
+  const t = h ? '約' + h + '時間' + (rest ? rest + '分' : '') : '約' + Math.round(m) + '分';
+  const d = Number(km) > 0 ? '（約' + Math.round(km) + 'km）' : '';
+  return '東京駅から車で' + t + d;
+}
+
+function isAutoFilterKey(k) { return k === '__auto' || k === '__visited' || k === '__wishlist'; }
+
+function passesFilters(s) {
+  for (const key of activeFilters) {
+    if (key === 'onsen') {
+      if (s.onsen_status !== '併設' && s.onsen_status !== '近隣') return false;
+    } else if (key === '__auto') {
+      if (!s.is_auto) return false;
+    } else if (key === '__visited') {
+      if (!s.visited) return false;
+    } else if (key === '__wishlist') {
+      if (!s.wishlist) return false;
+    } else if (!s[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cardHtml(s) {
+  const facs = FACILITIES.filter(([k]) => !!s[k]).map(([, label]) => label);
+  const tags = facs.slice(0, 3).map((l) => '<span class="fac-tag">' + esc(l) + '</span>').join('') +
+    (facs.length > 3 ? '<span class="fac-tag fac-more">+' + (facs.length - 3) + '</span>' : '');
+  const drive = fmtDrive(s.tokyo_drive_min, s.tokyo_drive_km);
+  return '<button class="site-card" type="button" data-id="' + s.id + '">' +
+      '<div class="card-top"><span class="pref-badge">' + esc(s.prefecture || '未設定') + '</span>' +
+        (s.visited ? '<span class="visit-pill done">行った</span>' : '') +
+        (s.wishlist ? '<span class="visit-pill want">行きたい</span>' : '') +
+        (s.data_status === '公式' ? '' : '<span class="status-tag">参考</span>') + '</div>' +
+      '<div class="card-name">' + esc(s.name) +
+        (s.onsen_status === '併設' ? '<span class="onsen-pill">♨ 併設</span>'
+          : s.onsen_status === '近隣' ? '<span class="onsen-pill">♨ 10分</span>' : '') + '</div>' +
+      (drive ? '<div class="card-drive">🚗 ' + esc(drive) + '</div>' : '') +
+      (s.price ? '<div class="card-price">' + esc(shortPrice(s.price)) + '</div>' : '') +
+      '<div class="card-facs">' + (tags || '<span class="fac-tag fac-more">設備情報なし</span>') + '</div>' +
+    '</button>';
+}
+
+function renderList(shown) {
+  const box = $('list-scroll');
+  if (!box) return;
+
+  $('list-count').textContent = shown.length + ' 件';
+  const filtering = activeFilters.size > 0 || ($('search').value || '').trim().length > 0;
+  $('list-note').hidden = !filtering;
+
+  const ordered = shown.slice().sort((a, b) =>
+    prefRank(a) - prefRank(b) || String(a.name).localeCompare(String(b.name), 'ja'));
+
+  const key = ordered.map((s) => s.id).join(',') + '|' + Array.from(activeFilters).join(',') + '|' + ($('search').value || '');
+  if (key !== listKey) {
+    listKey = key;
+    const keep = box.scrollLeft;
+    box.innerHTML = ordered.length
+      ? ordered.map(cardHtml).join('')
+      : '<div class="list-empty">該当するキャンプ場がありません。</div>';
+    box.scrollLeft = keep;
+  }
+  syncActiveCard();
+}
+
+function syncActiveCard() {
+  const box = $('list-scroll');
+  if (!box) return;
+  box.querySelectorAll('.site-card').forEach((el) => {
+    el.classList.toggle('is-active', Number(el.dataset.id) === activeId);
+  });
+  if (activeId === null) return;
+  const el = box.querySelector('.site-card.is-active');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const br = box.getBoundingClientRect();
+  if (r.left < br.left + 8 || r.right > br.right - 8) {
+    box.scrollTo({ left: box.scrollLeft + (r.left - br.left) - 16, behavior: 'smooth' });
+  }
+}
+
+function updateCount(shown) {
+  const el = $('count');
+  if (!el) return;
+  el.textContent = shown === sites.length ? sites.length + ' 件' : shown + ' / ' + sites.length + ' 件';
+}
+
+function syncFilterUI() {
+  const chips = document.querySelectorAll('#filter-chips .chip');
+  chips.forEach((c) => c.setAttribute('aria-pressed', activeFilters.has(c.dataset.key) ? 'true' : 'false'));
+  const clear = $('filter-clear');
+  if (clear) clear.hidden = activeFilters.size === 0;
+}
+
+function buildFilterChips() {
+  const box = $('filter-chips');
+  if (!box || box.dataset.built) return;
+  const items = [['__auto', 'オートキャンプ場'], ['onsen', '温泉'], ['__visited', '行った'], ['__wishlist', '行きたい']].concat(FACILITIES);
+  box.innerHTML = items.map(([key, label]) =>
+    '<button class="chip" type="button" data-key="' + key + '" aria-pressed="false">' + esc(label) + '</button>'
+  ).join('');
+  box.dataset.built = '1';
+
+  box.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    const key = chip.dataset.key;
+    if (activeFilters.has(key)) activeFilters.delete(key);
+    else activeFilters.add(key);
+    syncFilterUI();
+    drawMarkers(false);
+    console.log('[render] filter', Array.from(activeFilters).join(',') || 'none');
+  });
+}
+
+/* ---------------- detail panel ---------------- */
+
+function openSite(id) {
+  const s = sites.find((x) => x.id === id);
+  if (!s) return;
+  activeId = id;
+  renderPanel(s);
+  drawMarkers(false);
+  syncActiveCard();
+
+  $('panel').hidden = false;
+
+  if (!map) return;
+  const z = Math.max(map.getZoom(), 9);
+  if (map.getZoom() < 9) map.setView([Number(s.lat), Number(s.lng)], z, { animate: false });
+  const wide = window.innerWidth > 900;
+  map.panInside([Number(s.lat), Number(s.lng)], {
+    paddingTopLeft: [24, 24],
+    paddingBottomRight: wide ? [420, 60] : [24, 24],
+    animate: true,
+  });
+}
+
+function closePanel() {
+  activeId = null;
+  $('panel').hidden = true;
+  if (map) drawMarkers(false);
+}
+
+function renderPanel(s) {
+  const facs = FACILITIES.map(([key, label]) => {
+    const on = !!s[key];
+    return '<span class="fac ' + (on ? 'on' : '') + '">' +
+      '<span class="mk">' + (on ? CHECK_SVG : '–') + '</span>' + esc(label) + '</span>';
+  }).join('');
+
+  const meta = [
+    ['営業期間', s.open_period],
+    ['営業時間', s.open_hours],
+    ['料金', s.price],
+  ].filter(([, v]) => v && String(v).trim())
+   .map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>')
+   .join('');
+
+  const note = s.note && String(s.note).trim()
+    ? '<p class="note">' + esc(s.note) + '</p>'
+    : '<p class="note muted">メモはまだありません。</p>';
+
+  const onsenLink = s.onsen_url
+    ? '<a href="' + esc(s.onsen_url) + '" target="_blank" rel="noopener">公式サイトを見る↗</a>'
+    : '';
+
+  $('panel').innerHTML =
+    '<div class="panel-head">' +
+      '<button class="panel-close" type="button" data-act="close" aria-label="詳細を閉じる">&times;</button>' +
+    '</div>' +
+    '<div class="panel-body">' +
+      '<h2>' + esc(s.name) + '</h2>' +
+      (s.address ? '<p class="addr">' + PIN_SVG + '<span>' + esc(s.address) + '</span></p>' : '<p class="addr">' + PIN_SVG + '<span class="muted">所在地 未登録</span></p>') +
+      (fmtDrive(s.tokyo_drive_min, s.tokyo_drive_km)
+        ? '<div class="drive-row">🚗 <span>' + esc(fmtDrive(s.tokyo_drive_min, s.tokyo_drive_km)) + '</span>' +
+          (s.is_auto ? '<small>オートキャンプ場</small>' : '<small>オートキャンプ場ではありません</small>') + '</div>'
+        : '') +
+      '<div class="status-row">' +
+        '<button class="st-btn' + (s.visited ? ' on-done' : '') + '" type="button" data-act="visited">' + (s.visited ? '✓ 行った' : '行った') + '</button>' +
+        '<button class="st-btn' + (s.wishlist ? ' on-want' : '') + '" type="button" data-act="wishlist">' + (s.wishlist ? '★ 行きたい' : '行きたい') + '</button>' +
+      '</div>' +
+      '<div class="color-row"><span class="cl">ピンの色</span>' +
+        PIN_COLORS.map(([k, l]) => '<button class="sw' + (((s.pin_color || 'auto') === k) ? ' on' : '') +
+          '" type="button" data-act="color" data-color="' + k + '" title="' + l + '" aria-label="ピンの色 ' + l + '"></button>').join('') +
+      '</div>' +
+      (s.source_url
+        ? '<p class="src-line"><span>出典:</span><a href="' + esc(s.source_url) + '" target="_blank" rel="noopener">公式サイト</a></p>'
+        : '<p class="src-line"><span>参考情報（公式サイト未確認）</span></p>') +
+      (meta ? '<dl class="meta">' + meta + '</dl>' : '') +
+      '<div class="onsen-row"><span class="os-k">♨ 温泉</span><span class="os-v">' +
+        esc(onsenText(s)) + (onsenLink ? ' ' + onsenLink : '') + '</span></div>' +
+      '<p class="sec-title">設備</p>' +
+      '<div class="fac-grid">' + facs + '</div>' +
+      '<p class="sec-title">備考</p>' + note +
+      '<p class="panel-note">※掲載内容は目安です。料金・営業時間・設備は各施設の公式サイトでご確認ください。</p>' +
+    '</div>' +
+    '<div class="panel-actions">' +
+      '<button class="btn primary" type="button" data-act="edit">編集</button>' +
+      '<button class="btn danger" type="button" data-act="delete">削除</button>' +
+    '</div>';
+  console.log('[render] panel', s.id);
+}
+
+/* ---------------- data ---------------- */
+
+function useRows(rows) {
+  const all = rows || [];
+  sites = all.filter((s) => KANTO_PREFS.indexOf(s.prefecture) >= 0 || (s.region || PREF_REGION[s.prefecture] || APP_REGION) === APP_REGION);
+  console.log('[data] campsites', sites.length, '/ all', all.length);
+}
+
+async function refresh() {
+  const res = await agentdb.executeQuery('load_campsites');
+  useRows(res.rows);
+  if (activeId && !sites.some((s) => s.id === activeId)) {
+    activeId = null;
+    $('panel').hidden = true;
+  }
+  drawMarkers(false);
+  if (activeId) {
+    const s = sites.find((x) => x.id === activeId);
+    if (s) renderPanel(s);
+  }
+}
+
+/* ---------------- form ---------------- */
+
+function buildFacilityChecks() {
+  const box = $('fac-checks');
+  if (!box || box.dataset.built) return;
+  box.innerHTML = FACILITIES.map(([key, label]) =>
+    '<label class="fac-check"><input type="checkbox" id="fc_' + key + '"><span>' + esc(label) + '</span></label>'
+  ).join('');
+  box.dataset.built = '1';
+}
+
+function setField(id, v) {
+  const el = $(id);
+  if (el) el.value = v === null || v === undefined ? '' : String(v);
+}
+
+function setPrefOptions(extra) {
+  const sel = $('f_pref');
+  if (!sel) return;
+  const list = KANTO_PREFS.slice();
+  if (extra && list.indexOf(extra) < 0) list.push(extra);
+  sel.innerHTML = '<option value="">未選択</option>' +
+    list.map((p) => '<option value="' + esc(p) + '">' + esc(p) + '</option>').join('');
+}
+
+function detectPref(address) {
+  const a = String(address || '');
+  return KANTO_PREFS.find((p) => a.indexOf(p) === 0) ||
+    Object.keys(PREF_REGION).find((p) => a.indexOf(p) === 0) || '';
+}
+
+
+/* ---------------- URL auto fill ---------------- */
+
+const AF_PREFS = ['東京都', '神奈川県', '埼玉県', '千葉県', '茨城県', '栃木県', '群馬県', '山梨県', '静岡県', '長野県', '北海道', '京都府', '大阪府', '兵庫県', '岡山県', '広島県', '福岡県', '沖縄県'];
+
+function afMessage(text, tone) {
+  const el = $('autofill-msg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = tone === 'warn' ? '#b4552f' : '';
+}
+
+function afNormalizeUrl(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  return /^https?:\/\//i.test(t) ? t : 'https://' + t;
+}
+
+/* Google マップのURLは通信なしで座標・名称を取り出せる */
+function afGoogleMaps(url) {
+  const out = {};
+  let m = url.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) || url.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+  if (m) { out.lat = Number(m[1]); out.lng = Number(m[2]); }
+  const p = url.match(/\/place\/([^/@?]+)/);
+  if (p) out.name = decodeURIComponent(p[1]).replace(/\+/g, ' ').trim();
+  return out;
+}
+
+function afHtmlToText(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|tr|section)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
+}
+
+/* 公開CORSプロキシを順に試す（どれも失敗したら貼り付けに切替） */
+/* 1ページ分を取得（HTMLかMarkdownの生テキスト） */
+async function afFetchRaw(url) {
+  const readers = [
+    { build: (u) => u, markdown: false },   // CORS許可サイトは直接読む
+    { build: (u) => 'https://r.jina.ai/' + u, markdown: true },
+    { build: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u), markdown: false },
+    { build: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u), markdown: false },
+  ];
+  for (const r of readers) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch(r.build(url), { headers: { Accept: 'text/plain,text/html,*/*' }, signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const raw = await res.text();
+      if (!raw || raw.length < 150) continue;
+      const isHtml = /<html|<!doctype|<body/i.test(raw);
+      const text = isHtml ? afHtmlToText(raw) : raw;
+      if (text.length < 30) continue;
+      return { raw, text, isHtml };
+    } catch (err) {
+      console.warn('[autofill] reader failed', r.build(url).slice(0, 40), err.message);
+    }
+  }
+  return null;
+}
+
+const AF_LINK_HINTS = /(料金|利用料金|ご利用|料金案内|施設|設備|温泉|お風呂|風呂|アクセス|概要|案内|について|guide|price|facilit|onsen|spa|bath|access|info|about)/i;
+const AF_LINK_SKIP = /(privacy|policy|個人情報|予約|reserve|booking|login|ログイン|カート|cart|採用|recruit|instagram|twitter|facebook|youtube|line\.me|\/blog\/?$)/i;
+
+function afLinks(raw, base) {
+  const out = [];
+  const seen = new Set();
+  const push = (href, label) => {
+    try {
+      const u = new URL(href, base);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+      if (u.host !== new URL(base).host) return;
+      u.hash = '';
+      const clean = u.href.replace(/\/$/, '');
+      if (seen.has(clean)) return;
+      seen.add(clean);
+      out.push({ url: u.href, label: (label || '').replace(/\s+/g, ' ').trim() });
+    } catch (e) { /* ignore */ }
+  };
+  let m;
+  const md = /\[([^\]]{0,60})\]\((https?:\/\/[^\s)]+)\)/g;
+  while ((m = md.exec(raw))) push(m[2], m[1]);
+  const html = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{0,80}?)<\/a>/gi;
+  while ((m = html.exec(raw))) push(m[1], m[2].replace(/<[^>]+>/g, ' '));
+  return out;
+}
+
+/* トップ＋料金/施設/温泉/アクセス等の下層ページを数枚まで読み、文章を結合 */
+async function afCrawl(url, onProgress) {
+  const first = await afFetchRaw(url);
+  if (!first) return '';
+  let text = first.text;
+  const pages = [{ url, text }];
+
+  const base = url.replace(/\/$/, '');
+  const cands = afLinks(first.raw, url)
+    .filter((l) => !AF_LINK_SKIP.test(l.url) && !AF_LINK_SKIP.test(l.label))
+    .filter((l) => (AF_LINK_HINTS.test(l.url) || AF_LINK_HINTS.test(l.label)))
+    .filter((l) => l.url.replace(/\/$/, '') !== base.split('?')[0].replace(/\/$/, ''))
+    .slice(0, 10);
+
+  const picked = cands.slice(0, 3);
+  for (let i = 0; i < picked.length; i += 1) {
+    if (onProgress) onProgress('下層ページを読み込み中… (' + (i + 1) + '/' + picked.length + ')');
+    const r = await afFetchRaw(picked[i].url);
+    if (r && r.text.length > 40) {
+      text += '\n\n' + r.text;
+      pages.push({ url: picked[i].url, text: r.text });
+    }
+  }
+  console.log('[autofill] pages', pages.map((p) => p.url));
+  return text;
+}
+
+function afName(text, url) {
+  let t = (text.match(/^Title:\s*(.+)$/m) || [])[1] || '';
+  if (!t) t = (text.match(/<title>([^<]+)<\/title>/i) || [])[1] || '';
+  t = t.split(/[|｜]/)[0].replace(/\s+[-–—]\s+.*$/, '').trim();
+  if (!t) {
+    const head = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 25);
+    const cand = head.find((l) => /(キャンプ場|キャンプグラウンド|オートキャンプ|RVパーク|野営場)/.test(l) && l.length <= 40);
+    const first = cand || head[0] || '';
+    if (first.length <= 40) t = first.split(/[|｜]/)[0].trim();
+  }
+  if (!t && url) {
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '');
+      t = host.split('.')[0];
+    } catch (e) { t = ''; }
+  }
+  return t.slice(0, 60);
+}
+
+function afAddress(text) {
+  const re = new RegExp('(?:〒\\s?\\d{3}[-－]\\d{4}\\s*)?((?:' + AF_PREFS.join('|') + ')[^\\n]{2,70})');
+  const m = text.match(re);
+  if (!m) return '';
+  let a = m[1].split(/\s{2,}|電話|TEL|FAX|営業時間|営業期間|アクセス|地図|MAP/i)[0];
+  a = a.split(/[|｜]/)[0].replace(/\s+/g, ' ').trim();
+  return a.slice(0, 90);
+}
+
+function afPrice(text) {
+  const out = [];
+  const push = (v) => {
+    const t = v.replace(/\s+/g, ' ').replace(/^[-–—・*●○◆■]\s*/, '').trim();
+    if (!t || t.length > 80) return;
+    if (out.indexOf(t) >= 0 || out.length >= 3) return;
+    out.push(t);
+  };
+  const money = /\d[\d,]*\s*円/;
+  const rental = /(レンタル|寝袋|シュラフ|毛布|グランドシート|タオル|炭|薪|氷|売店|物販|レンタ)/;
+  const label = /(大人|小人|学生|子ども|子供|シニア|1泊|泊|サイト|テント|タープ|区画|デイ|日帰り|入場|利用料|料金)/;
+
+  text.split('\n').forEach((line) => {
+    const l = line.trim();
+    if (!l) return;
+
+    // Markdown/HTMLの表: セルを連結して「大人 1,200円」の形にする
+    if (l.indexOf('|') >= 0) {
+      const cells = l.split('|').map((c) => c.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim()).filter(Boolean);
+      if (cells.length < 2) return;
+      const joined = cells.join(' ');
+      if (!money.test(joined) || !label.test(joined) || rental.test(joined)) return;
+      if (/^[-:\s]+$/.test(cells.join(''))) return;
+      push(joined);
+      return;
+    }
+
+    if (!money.test(l) || !label.test(l) || rental.test(l)) return;
+    push(l.replace(/^(料金|費用|利用料金|料金案内|ご利用料金)[：:\s]*/i, ''));
+  });
+  return out.join(' / ').slice(0, 160);
+}
+
+function afOnsen(text) {
+  const hit = text.match(/[^\n]{0,60}温泉[^\n]{0,60}/g) || [];
+  const joined = hit.join(' \n ');
+  const exMatch = text.match(/((?:温泉|大浴場|露天風呂)[^。\n]{0,30}(?:併設|敷地内|場内)|(?:併設|敷地内|場内)[^。\n]{0,30}(?:温泉|大浴場|露天風呂))/);
+  const explicit = !!exMatch;
+  const near = text.match(/温泉[^。\n]{0,24}?車[で]?\s*約?\s*([0-9０-９]{1,2})\s*分/);
+  let minutes = null;
+  if (near) {
+    const n = Number(near[1].replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+    if (isFinite(n)) minutes = n;
+  }
+  if (explicit) {
+    let note = (exMatch[0] || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+    note = note.replace(/[「『（(【〈《]\s*$/, '').trim();
+    return { status: '併設', note };
+  }
+  if (minutes !== null && minutes <= 7) return { status: '近隣', note: '車で約' + minutes + '分' };
+  if (minutes !== null) return { status: '圏外', note: '車で約' + minutes + '分' };
+  return null;
+}
+
+function afFacilities(text) {
+  const on = {};
+  const map = [
+    ['has_toilet', /トイレ|便所/],
+    ['has_hot_shower', /温水シャワー|お湯(の出る|が出る)?シャワー/],
+    ['has_shower', /シャワー/],
+    ['has_ac_power', /AC電源|AC ?100V/],
+    ['has_power', /電源/],
+    ['has_shop', /売店|ショップ|購買/],
+    ['has_trash', /ゴミ箱|ごみ箱|ゴミ捨て|ごみ捨て/],
+    ['pet_ok', /ペット(可|OK|同伴|と一緒)|犬(可|OK)/],
+    ['has_kitchen', /炊事場|炊事棟|炊事小屋/],
+  ];
+  map.forEach(([k, re]) => { if (re.test(text)) on[k] = true; });
+  if (on.has_hot_shower) on.has_shower = true;
+  return on;
+}
+
+function afGeoScore(title, addr) {
+  if (!title) return 0;
+  let pos = 0;
+  let hits = 0;
+  for (const ch of title) {
+    const idx = addr.indexOf(ch, pos);
+    if (idx >= 0) { hits += 1; pos = idx + 1; }
+  }
+  return hits / title.length;
+}
+
+async function afGeocode(addr) {
+  if (!addr) return null;
+  const city = (addr.match(/^(.+?[市区町村])/) || [])[1] || '';
+  const tries = [addr, city].filter(Boolean);
+
+  for (const q of tries) {
+    try {
+      const res = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q));
+      const arr = await res.json();
+      if (!arr || !arr.length) continue;
+      let best = null;
+      let bestScore = -1;
+      arr.slice(0, 10).forEach((r) => {
+        const title = (r.properties && r.properties.title) || '';
+        const sc = afGeoScore(title, addr) + Math.min(title.length, 20) / 1000;
+        if (sc > bestScore) { bestScore = sc; best = r; }
+      });
+      if (best && bestScore >= 0.75) {
+        const c = best.geometry.coordinates;
+        return { lat: Number(c[1]), lng: Number(c[0]) };
+      }
+    } catch (e) {
+      console.warn('[autofill] geocode failed', q, e.message);
+    }
+  }
+  return null;
+}
+
+function afApplyGeocode(geo) {
+  setField('f_lat', geo.lat.toFixed(6));
+  setField('f_lng', geo.lng.toFixed(6));
+  if (pickMap && pickMarker) {
+    pickMarker.setLatLng([geo.lat, geo.lng]);
+    pickMap.setView([geo.lat, geo.lng], 12);
+  }
+}
+
+/* 取り出したテキストをフォームへ反映（手入力済みの欄は上書きしない） */
+async function afApplyText(text) {
+  let filled = 0;
+  const name = afName(text, afNormalizeUrl($('f_url').value));
+  if (name && !$('f_name').value.trim()) { $('f_name').value = name; filled += 1; }
+
+  const addr = afAddress(text);
+  if (addr && !$('f_address').value.trim()) {
+    $('f_address').value = addr;
+    const p = detectPref(addr);
+    if (p) $('f_pref').value = p;
+    filled += 1;
+  }
+
+  const price = afPrice(text);
+  if (price && !$('f_price').value.trim()) { $('f_price').value = price; filled += 1; }
+
+  const period = (text.match(/(?:営業期間|開設期間|営業日|期間)[：:\s|]*([^\n]{0,20}?\d{1,2}\s*月[^\n]{0,18})/) || [])[1];
+  if (period && !$('f_period').value.trim()) { $('f_period').value = period.trim(); filled += 1; }
+
+  const hours = (text.match(/(?:チェックイン|受付時間|営業時間)[：:\s]*([^\n]{2,24})/) || [])[1];
+  if (hours && !$('f_hours').value.trim()) { $('f_hours').value = hours.trim(); filled += 1; }
+
+  const facs = afFacilities(text);
+  const facCount = Object.keys(facs).length;
+  FACILITIES.forEach(([key]) => {
+    const cb = $('fc_' + key);
+    if (cb && facs[key]) cb.checked = true;
+  });
+
+  const os = afOnsen(text);
+  if (os && $('f_onsen') && (!$('f_onsen').value || $('f_onsen').value === '不明')) {
+    $('f_onsen').value = os.status;
+    if (os.note && !$('f_onsen_note').value) $('f_onsen_note').value = os.note;
+    filled += 1;
+  }
+
+  if (coordsAuto || !(Number($('f_lat').value) > 20)) {
+    const geo = await afGeocode(addr || $('f_address').value.trim());
+    if (geo) { afApplyGeocode(geo); coordsAuto = false; filled += 1; }
+  }
+  return { filled, facCount };
+}
+
+async function runAutofill() {
+  const raw = $('f_url').value;
+  if (!raw.trim()) { afMessage('URLを入力してください。', 'warn'); return; }
+  const url = afNormalizeUrl(raw);
+
+  const btn = $('btn-autofill');
+  const label = btn.textContent;
+  const token = afToken;
+  btn.disabled = true;
+  btn.textContent = '読み込み中';
+  afMessage('ページを読み込んでいます…');
+
+  try {
+    $('f_source').value = url;
+    let text = '';
+
+    if (/google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(url)) {
+      if (token !== afToken) return;
+      const g = afGoogleMaps(url);
+      let done = 0;
+      if (g.lat && g.lng) { afApplyGeocode(g); done += 1; }
+      if (g.name && !$('f_name').value.trim()) { $('f_name').value = g.name; done += 1; }
+      afMessage(done ? 'Googleマップから' + done + '項目を入力しました。住所などは手入力で補ってください。' : 'このGoogleマップURLからは位置を読み取れませんでした。', done ? '' : 'warn');
+      if (done) console.log('[autofill] maps ok', g);
+      return;
+    }
+
+    text = await afCrawl(url, (msg) => { if (token === afToken) afMessage(msg); });
+    if (token !== afToken) return;
+    if (!text) {
+      $('af-paste-wrap').open = true;
+      afMessage('このサイトは自動取得できませんでした。下の欄にページの本文を貼り付けてください。', 'warn');
+      return;
+    }
+
+    const r = await afApplyText(text);
+    if (token !== afToken) return;
+    afMessage(r.filled + '項目' + (r.facCount ? '・設備' + r.facCount + '件' : '') + 'を入力しました。内容をご確認ください。');
+    console.log('[autofill] ok', url, r);
+  } catch (err) {
+    console.error('[autofill] failed', err);
+    $('af-paste-wrap').open = true;
+    afMessage('読み込めませんでした。下の欄にページの本文を貼り付けると入力できます。', 'warn');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+async function runPasteAutofill() {
+  const text = ($('af-paste').value || '').trim();
+  if (text.length < 40) { afMessage('本文が短すぎます。ページの内容をコピーして貼り付けてください。', 'warn'); return; }
+  if (!$('f_source').value && $('f_url').value.trim()) $('f_source').value = afNormalizeUrl($('f_url').value);
+  const btn = $('btn-af-paste');
+  btn.disabled = true;
+  const r = await afApplyText(text);
+  btn.disabled = false;
+  afMessage(r.filled + '項目' + (r.facCount ? '・設備' + r.facCount + '件' : '') + 'を入力しました。内容をご確認ください。');
+}
+
+function openForm(row) {
+  editing = row || null;
+  buildFacilityChecks();
+  setPrefOptions(row ? row.prefecture : '');
+  $('form-err').textContent = '';
+  $('modal-title').textContent = row ? 'キャンプ場を編集' : 'キャンプ場を追加';
+  $('modal-save').textContent = row ? '更新する' : '保存する';
+
+  setField('f_name', row ? row.name : '');
+  setField('f_address', row ? row.address : '');
+  afToken += 1;
+  setField('f_url', '');
+  setField('af-paste', '');
+  if ($('af-paste-wrap')) $('af-paste-wrap').open = false;
+  afMessage('');
+  if ($('f_source')) $('f_source').value = row && row.source_url ? row.source_url : '';
+  if ($('f_pref')) $('f_pref').value = row && row.prefecture ? row.prefecture : '';
+  setField('f_photo', row ? row.photo_url : '');
+  setField('f_period', row ? row.open_period : '');
+  setField('f_hours', row ? row.open_hours : '');
+  setField('f_price', row ? row.price : '');
+  if ($('f_auto')) $('f_auto').checked = row ? !!row.is_auto : true;
+  if ($('f_drive_note')) {
+    $('f_drive_note').textContent = row && row.tokyo_drive_min
+      ? '🚗 ' + fmtDrive(row.tokyo_drive_min, row.tokyo_drive_km)
+      : '— 保存時に自動計算します';
+  }
+  setField('f_onsen_note', row ? row.onsen_note : '');
+  setField('f_onsen_url', row ? row.onsen_url : '');
+  if ($('f_onsen')) $('f_onsen').value = (row && row.onsen_status) || '不明';
+  if ($('f_pin')) $('f_pin').value = (row && row.pin_color) ? row.pin_color : '';
+  setField('f_note', row ? row.note : '');
+
+  FACILITIES.forEach(([key]) => {
+    const cb = $('fc_' + key);
+    if (cb) cb.checked = row ? !!row[key] : false;
+  });
+
+  let lat = row ? Number(row.lat) : null;
+  let lng = row ? Number(row.lng) : null;
+  if (row && (!isFinite(lat) || !isFinite(lng))) { lat = null; lng = null; }
+  if (lat === null && map) {
+    const c = map.getCenter();
+    lat = Math.round(c.lat * 1000000) / 1000000;
+    lng = Math.round(c.lng * 1000000) / 1000000;
+    coordsAuto = true;
+  } else {
+    coordsAuto = false;
+  }
+  setField('f_lat', lat === null ? '' : lat);
+  setField('f_lng', lng === null ? '' : lng);
+
+  $('modal').hidden = false;
+  requestAnimationFrame(() => {
+    window.setTimeout(() => initPickMap(lat, lng), 30);
+    const first = $('f_name');
+    if (first && window.innerWidth > 900) first.focus();
+  });
+  updateQuality();
+  console.log('[init] form open', row ? row.id : 'new');
+}
+
+function initPickMap(lat, lng) {
+  if (pickMap) { pickMap.remove(); pickMap = null; }
+  const has = isFinite(lat) && isFinite(lng);
+  const start = has ? [lat, lng] : [36.6, 137.2];
+  pickMap = L.map('pick-map', {
+    attributionControl: false,
+    zoomControl: window.innerWidth > 900,
+    scrollWheelZoom: false,
+  }).setView(start, has ? 11 : 5);
+  addBaseLayer(pickMap, true);
+
+  pickMarker = L.marker(start, { draggable: true, icon: pinIcon(true) }).addTo(pickMap);
+  pickMarker.on('dragend', syncFromMarker);
+  pickMap.on('click', (e) => {
+    pickMarker.setLatLng(e.latlng);
+    syncFromMarker();
+  });
+  pickMap.invalidateSize();
+  window.setTimeout(() => pickMap && pickMap.invalidateSize(), 120);
+}
+
+function syncFromMarker() {
+  coordsAuto = false;
+  const ll = pickMarker.getLatLng();
+  setField('f_lat', ll.lat.toFixed(6));
+  setField('f_lng', ll.lng.toFixed(6));
+}
+
+function closeForm() {
+  afToken += 1;
+  $('modal').hidden = true;
+  editing = null;
+  if (pickMap) { pickMap.remove(); pickMap = null; pickMarker = null; }
+}
+
+async function calcDrive(lat, lng) {
+  try {
+    const url = 'https://router.project-osrm.org/route/v1/driving/' +
+      TOKYO_STATION[1] + ',' + TOKYO_STATION[0] + ';' + lng + ',' + lat + '?overview=false';
+    const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    if (!res.ok) throw new Error('osrm ' + res.status);
+    const d = await res.json();
+    const r = d.routes && d.routes[0];
+    if (!r) return null;
+    return { min: Math.round(r.duration / 60), km: Math.round(r.distance / 100) / 10 };
+  } catch (ex) {
+    console.log('[drive] osrm failed, fallback', ex && ex.message);
+    const rad = Math.PI / 180;
+    const dLat = (lat - TOKYO_STATION[0]) * rad;
+    const dLng = (lng - TOKYO_STATION[1]) * rad;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(TOKYO_STATION[0] * rad) * Math.cos(lat * rad) * Math.sin(dLng / 2) ** 2;
+    const straight = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    if (!isFinite(straight) || straight <= 0) return null;
+    const km = Math.round(straight * 1.32);
+    return { min: Math.round((km / 45) * 60), km: km };
+  }
+}
+
+async function saveSite(e) {
+  if (e) e.preventDefault();
+  const err = $('form-err');
+  err.textContent = '';
+
+  const name = ($('f_name').value || '').trim();
+  if (!name) { err.textContent = '名称を入力してください。'; $('f_name').focus(); return; }
+
+  const lat = parseFloat($('f_lat').value);
+  const lng = parseFloat($('f_lng').value);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    err.textContent = '位置を指定してください（地図をクリック）。';
+    return;
+  }
+
+  const params = {
+    name: name,
+    address: ($('f_address').value || '').trim() || null,
+    lat: lat,
+    lng: lng,
+    photo_url: ($('f_photo').value || '').trim() || null,
+    open_period: ($('f_period').value || '').trim() || null,
+    open_hours: ($('f_hours').value || '').trim() || null,
+    price: ($('f_price').value || '').trim() || null,
+    note: ($('f_note').value || '').trim() || null,
+  };
+  const pref = ($('f_pref') && $('f_pref').value) || detectPref(params.address) || null;
+  params.prefecture = pref;
+  params.region = (pref && PREF_REGION[pref]) || APP_REGION;
+  params.source_url = (($('f_source') && $('f_source').value) || '').trim() || null;
+  params.data_status = params.source_url ? '公式' : '参考';
+  params.onsen_status = ($('f_onsen') && $('f_onsen').value) || '不明';
+  params.onsen_note = ($('f_onsen_note').value || '').trim() || null;
+  params.onsen_url = ($('f_onsen_url') && $('f_onsen_url').value || '').trim() || null;
+  FACILITIES.forEach(([key]) => { params[key] = !!( $('fc_' + key) && $('fc_' + key).checked ); });
+  params.pin_color = ($('f_pin') && $('f_pin').value) || null;
+  params.is_auto = !!($('f_auto') && $('f_auto').checked);
+  params.site_type = params.is_auto ? 'オートキャンプ場' : 'キャンプ場';
+
+  const btn = $('modal-save');
+  btn.disabled = true;
+  btn.textContent = '保存中...';
+
+  const drive = await calcDrive(lat, lng);
+
+  try {
+    let res;
+    if (drive) {
+      params.tokyo_drive_min = drive.min;
+      params.tokyo_drive_km = drive.km;
+    } else if (editing) {
+      params.tokyo_drive_min = editing.tokyo_drive_min || null;
+      params.tokyo_drive_km = editing.tokyo_drive_km || null;
+    }
+    if (editing) {
+      res = await agentdb.executeQuery('update_campsite', Object.assign({ id: editing.id }, params));
+    } else {
+      if (params.tokyo_drive_min === undefined) { params.tokyo_drive_min = null; params.tokyo_drive_km = null; }
+      res = await agentdb.executeQuery('insert_campsite', params);
+    }
+    const row = res && res.rows && res.rows[0];
+    closeForm();
+    await refresh();
+    toast(editing ? '更新しました' : 'キャンプ場を追加しました', 'success');
+    if (row && row.id) openSite(row.id);
+  } catch (ex) {
+    console.error('[error] save', ex);
+    err.textContent = '保存できませんでした。' + (ex && ex.message ? '（' + ex.message + '）' : '');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = editing ? '更新する' : '保存する';
+  }
+}
+
+async function setPinColor(s, color) {
+  const val = color === 'auto' ? null : color;
+  try {
+    await agentdb.executeQuery('set_pin_color', { id: s.id, pin_color: val });
+    s.pin_color = val;
+    renderPanel(s);
+    drawMarkers(false);
+    toast(color === 'auto' ? 'ピンの色を自動に戻しました' : 'ピンの色を変更しました', 'success');
+  } catch (ex) {
+    console.error('[error] pin color', ex);
+    toast('色を保存できませんでした', 'danger');
+  }
+}
+
+async function setVisit(s, field) {
+  const next = { visited: !!s.visited, wishlist: !!s.wishlist };
+  if (field === 'visited') {
+    next.visited = !s.visited;
+    if (next.visited) next.wishlist = false;
+  } else {
+    next.wishlist = !s.wishlist;
+    if (next.wishlist) next.visited = false;
+  }
+  try {
+    await agentdb.executeQuery('set_visit', { id: s.id, visited: next.visited, wishlist: next.wishlist });
+    s.visited = next.visited;
+    s.wishlist = next.wishlist;
+    renderPanel(s);
+    drawMarkers(false);
+    toast(field === 'visited' ? (next.visited ? '「行った」にしました' : '「行った」を解除') : (next.wishlist ? '「行きたい」に追加しました' : '「行きたい」を解除'), 'success');
+  } catch (ex) {
+    console.error('[error] visit', ex);
+    toast('保存できませんでした', 'danger');
+  }
+}
+
+async function deleteSite(s) {
+  const ok = await agentdb
+    .confirm('「' + s.name + '」を削除しますか？この操作は取り消せません。', { danger: true })
+    .catch(() => false);
+  if (!ok) return;
+
+  try {
+    await agentdb.executeQuery('delete_campsite', { id: s.id });
+    activeId = null;
+    $('panel').hidden = true;
+    await refresh();
+    toast('削除しました', 'success');
+  } catch (ex) {
+    console.error('[error] delete', ex);
+    toast('削除できませんでした', 'danger');
+  }
+}
+
+/* ---------------- wire up ---------------- */
+
+
+function updateQuality() {
+  const box = document.getElementById('form-quality');
+  if (!box) return;
+  const v = (id) => (document.getElementById(id) && document.getElementById(id).value || '').trim();
+  const addr = v('f_address');
+  const items = [
+    ['公式URL', !!v('f_url') || !!v('f_source')],
+    ['住所(番地)', addr.length >= 8 && /[0-9０-９]/.test(addr)],
+    ['位置', isFinite(parseFloat(v('f_lat'))) && isFinite(parseFloat(v('f_lng')))],
+    ['料金', !!v('f_price')],
+    ['温泉', (v('f_onsen') && v('f_onsen') !== '不明') || !!v('f_onsen_note') || !!v('f_onsen_url')],
+    ['設備', ['has_toilet','has_shower','has_power','has_hot_shower','has_shop','has_trash','pet_ok','has_ac_power','has_kitchen']
+      .some((k) => { const el = document.getElementById('fc_' + k); return el && el.checked; })],
+  ];
+  box.innerHTML = items.map(([label, on]) => '<span class="q' + (on ? ' ok' : '') + '">' + (on ? '✓ ' : '– ') + label + '</span>').join('');
+}
+
+function bindUI() {
+  if (mounted) return;
+  mounted = true;
+
+  buildFilterChips();
+  syncFilterUI();
+
+  $('filter-clear').addEventListener('click', () => {
+    activeFilters.clear();
+    syncFilterUI();
+    drawMarkers(false);
+  });
+
+  const listBox = $('list-scroll');
+  if (listBox) {
+    listBox.addEventListener('click', (e) => {
+      const card = e.target.closest('.site-card');
+      if (!card) return;
+      openSite(Number(card.dataset.id));
+    });
+  }
+
+  const bar = $('listbar');
+  const tgl = $('list-toggle');
+  if (bar && tgl) {
+    tgl.addEventListener('click', () => {
+      const collapsed = bar.classList.toggle('collapsed');
+      tgl.setAttribute('aria-expanded', String(!collapsed));
+      $('list-toggle-text').textContent = collapsed ? '開く' : '閉じる';
+      window.setTimeout(() => { if (map) map.invalidateSize(); }, 220);
+    });
+  }
+
+  if ($('f_address')) {
+    $('f_address').addEventListener('change', () => {
+      const sel = $('f_pref');
+      if (!sel || sel.value) return;
+      const p = detectPref($('f_address').value);
+      if (p) sel.value = p;
+    });
+  }
+
+  if ($('btn-recenter')) {
+    $('btn-recenter').addEventListener('click', () => {
+      map.fitBounds(KANTO_BOUNDS, { maxZoom: 9, padding: [20, 20] });
+    });
+  }
+
+  if ($('btn-autofill')) $('btn-autofill').addEventListener('click', runAutofill);
+  if ($('btn-af-paste')) $('btn-af-paste').addEventListener('click', runPasteAutofill);
+
+  $('btn-add').addEventListener('click', () => openForm(null));
+  $('modal-close').addEventListener('click', closeForm);
+  $('modal-cancel').addEventListener('click', closeForm);
+  $('site-form').addEventListener('submit', saveSite);
+  $('site-form').addEventListener('input', updateQuality);
+  $('site-form').addEventListener('change', updateQuality);
+
+  const modal = $('modal');
+  modal.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act="close-modal"]');
+    if (t) closeForm();
+  });
+
+  // manual coordinate edits move the pin
+  ['f_lat', 'f_lng'].forEach((id) => {
+    const el0 = $(id);
+    if (el0) el0.addEventListener('input', () => { coordsAuto = false; });
+    $(id).addEventListener('change', () => {
+      const la = parseFloat($('f_lat').value);
+      const ln = parseFloat($('f_lng').value);
+      if (pickMap && pickMarker && isFinite(la) && isFinite(ln)) {
+        pickMarker.setLatLng([la, ln]);
+        pickMap.setView([la, ln], Math.max(pickMap.getZoom(), 9));
+      }
+    });
+  });
+
+  const panel = $('panel');
+  panel.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    const s = sites.find((x) => x.id === activeId);
+    if (act === 'close') closePanel();
+    else if (!s) return;
+    else if (act === 'edit') openForm(s);
+    else if (act === 'delete') deleteSite(s);
+    else if (act === 'visited') setVisit(s, 'visited');
+    else if (act === 'wishlist') setVisit(s, 'wishlist');
+    else if (act === 'color') setPinColor(s, btn.dataset.color);
+  });
+
+  let t = null;
+  $('search').addEventListener('input', () => {
+    window.clearTimeout(t);
+    t = window.setTimeout(() => drawMarkers(true), 140);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('modal').hidden) closeForm();
+    else if (!$('panel').hidden) closePanel();
+  });
+}
+
+/* ---------------- boot ---------------- */
+
+function initApp(result) {
+  console.log('[init] rows', (result && result.rows || []).length);
+  useRows(result && result.rows);
+  if (!activeFilters.size) activeFilters.add('__auto');
+  bindUI();
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      buildMap();
+      drawMarkers(false);
+      try {
+        map.fitBounds(KANTO_BOUNDS, { maxZoom: 9, animate: false });
+      } catch (ex) { console.error('[error] fitBounds', ex); }
+    });
+  });
+}
+
+const SECTIONS = [
+  { el: '#content', queryName: 'load_campsites', render: initApp },
+];
+
+</script>
+
+<script>
+(async function () {
+  try {
+    const res = await agentdb.executeQuery('load_campsites', {});
+    const loading = document.getElementById('loading');
+    const content = document.getElementById('content');
+    if (loading) loading.hidden = true;
+    if (content) content.hidden = false;
+    initApp(res);
+  } catch (e) {
+    const err = document.getElementById('error');
+    if (err) { err.hidden = false; err.textContent = '読み込みに失敗しました: ' + e.message; }
+    console.error(e);
+  }
+})();
+</script>
+
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
